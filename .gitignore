@@ -11,3 +11,6 @@ build/
 .pytest_cache/
 .ruff_cache/
 .DS_Store
+
+# Pending OAuth "workflow" scope: re-enable once token has it.
+.github/workflows/ci.yml
