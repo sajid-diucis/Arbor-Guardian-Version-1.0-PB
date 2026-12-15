@@ -27,5 +27,17 @@ services:
     image: eclipse-mosquitto:2
     ports:
       - "1883:1883"
+  gateway_stage1:
+    build:
+      context: .
+      dockerfile: services/gateway_stage1/Dockerfile
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:dev}
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+
 volumes:
   pgdata: {}
