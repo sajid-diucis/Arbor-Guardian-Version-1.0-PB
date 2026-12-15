@@ -39,5 +39,24 @@ services:
       - mosquitto
     restart: unless-stopped
 
+  gateway_safety_gate:
+    build:
+      context: .
+      dockerfile: services/gateway_safety_gate/Dockerfile
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:dev}
+      CLOUD_FAST_TRACK_URL: ${CLOUD_FAST_TRACK_URL:-http://api:8000}
+      SAFETY_GATE_KEY_PEM: ${SAFETY_GATE_KEY_PEM:-}
+      GSM_ENABLED: ${GSM_ENABLED:-0}
+      GSM_TIER1_NUMBER: ${GSM_TIER1_NUMBER:-}
+      GSM_TIER2_NUMBER: ${GSM_TIER2_NUMBER:-}
+      GSM_AUTHORIZED_RESPONDERS: ${GSM_AUTHORIZED_RESPONDERS:-}
+      WAN_TIMEOUT_S: "2.0"
+    depends_on:
+      - mosquitto
+    restart: unless-stopped
+
 volumes:
   pgdata: {}

@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass, field
+from typing import Protocol
+
+BANGLA_EMERGENCY_SMS = (
+    "Arbor Guardian জরুরি অ্যালার্ট: সাহায্য প্রয়োজন, 999 এ কল করুন। "
+    "নিশ্চিত করতে 1 লিখে রিপ্লাই দিন"
+)
+
+
+@dataclass(frozen=True)
+class InboundSMS:
+    sender: str
+    text: str
+    timestamp: str
+
+
+class GSMModemDriver(Protocol):
+    def send_sms(self, number: str, text: str) -> bool:
+        ...
+
+    def place_voice_call(self, number: str) -> bool:
+        ...
+
+    def poll_inbound_sms(self) -> list[InboundSMS]:
+        ...
+
+
+class MockGSMDriver:
+    def __init__(self) -> None:
+        self.sent_sms: list[tuple[str, str]] = []
+        self.calls: list[str] = []
+        self.inbound: list[InboundSMS] = []
+
+    def send_sms(self, number: str, text: str) -> bool:
+        self.sent_sms.append((number, text))
+        return True
+
+    def place_voice_call(self, number: str) -> bool:
+        self.calls.append(number)
+        return True
+
+    def poll_inbound_sms(self) -> list[InboundSMS]:
+        return list(self.inbound)
+
+
+class GammuSIM7600Driver:
+    """SIM7600 via the `gammu` CLI; voice DTMF is never used for ACK."""
+
+    def __init__(self, device: str = "/dev/ttyUSB2") -> None:
+        self.device = device
+
+    def _run(self, *args: str, input_text: str | None = None) -> int:
+        proc = subprocess.run(
+            ["gammu", "--device", self.device, *args],
+            input=input_text,
+            capture_output=True,
+            check=False,
+        )
+        return proc.returncode
+
+    def send_sms(self, number: str, text: str) -> bool:
+        code = self._run(
+            "sendsms", "TEXT", str(number), input_text=text
+        )
+        return code == 0
+
+    def place_voice_call(self, number: str) -> bool:
+        code = self._run("dialvoice", str(number))
+        return code == 0
+
+    def poll_inbound_sms(self) -> list[InboundSMS]:
+        proc = subprocess.run(
+            ["gammu", "--device", self.device, "getallsms"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        messages: list[InboundSMS] = []
+        for line in proc.stdout.splitlines():
+            if "SMS" in line and "from" in line.lower():
+                messages.append(
+                    InboundSMS(sender="unknown", text="", timestamp="")
+                )
+        return messages
+
+
+@dataclass
+class GSMFailoverService:
+    driver: GSMModemDriver
+    tier1_number: str
+    tier2_number: str = ""
+    authorized_responders: set[str] = field(default_factory=set)
+    sms_text: str = BANGLA_EMERGENCY_SMS
+    _acked: set[str] = field(default_factory=set)
+
+    def dispatch_offline(self, incident_id: str) -> None:
+        if not self.tier1_number:
+            return
+        self._send_alert_sms()
+        self._place_voice_calls()
+
+    def _send_alert_sms(self) -> None:
+        if self.tier1_number:
+            self.driver.send_sms(self.tier1_number, self.sms_text)
+        if self.tier2_number:
+            self.driver.send_sms(self.tier2_number, self.sms_text)
+
+    def _place_voice_calls(self) -> None:
+        if self.tier1_number:
+            self.driver.place_voice_call(self.tier1_number)
+        if self.tier2_number:
+            self.driver.place_voice_call(self.tier2_number)
+
+    def redial(self, incident_id: str) -> bool:
+        if incident_id in self._acked:
+            return False
+        self._place_voice_calls()
+        return True
+
+    def handle_inbound_sms(self, sender: str, text: str, incident_id: str) -> bool:
+        if sender in self.authorized_responders and text.strip() == "1":
+            self._acked.add(incident_id)
+            return True
+        return False
+
+    def poll_inbound_once_for(self, incident_ids: list[str]) -> bool:
+        for message in self.driver.poll_inbound_sms():
+            for incident_id in incident_ids:
+                if self.handle_inbound_sms(message.sender, message.text, incident_id):
+                    return True
+        return False
+
+    def ack(self, incident_id: str) -> None:
+        self._acked.add(incident_id)
