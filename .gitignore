@@ -14,4 +14,3 @@ build/
 
 # Pending OAuth "workflow" scope: re-enable once token has it.
 .github/workflows/ci.yml
-.github/workflows/ci-safety-gate.yml

@@ -1,0 +1,49 @@
+name: ci-safety-gate
+
+on:
+  push:
+    paths:
+      - services/gateway_stage1/**
+      - services/cloud_fast_track/**
+      - firmware/**
+      - tests/test_gateway_stage1.py
+      - tests/test_cloud_fast_track.py
+      - docker-compose.yml
+  pull_request:
+
+jobs:
+  stage1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest -r services/gateway_stage1/requirements.txt
+      - run: pytest -v tests/test_gateway_stage1.py
+
+  gateway-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest -r services/gateway_safety_gate/requirements.txt
+      - run: pytest -v tests/test_local_safety_gate.py
+  cloud-fast-track:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest -r services/cloud_fast_track/requirements.txt
+      - run: pytest -v tests/test_cloud_fast_track.py
+  edge-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge
+      - run: /tmp/test_edge
+
