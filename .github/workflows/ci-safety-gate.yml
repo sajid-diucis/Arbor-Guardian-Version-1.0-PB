@@ -5,9 +5,11 @@ on:
     paths:
       - services/gateway_stage1/**
       - services/cloud_fast_track/**
+      - services/ai_governance/**
       - firmware/**
       - tests/test_gateway_stage1.py
       - tests/test_cloud_fast_track.py
+      - tests/e2e/**
       - docker-compose.yml
   pull_request:
 
@@ -46,4 +48,19 @@ jobs:
       - uses: actions/checkout@v4
       - run: g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge
       - run: /tmp/test_edge
+  ai-governance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest -r services/ai_governance/requirements.txt
+      - run: python services/ai_governance/fairness_audit.py --verify-gate
+      - run: |
+          if python services/ai_governance/fairness_audit.py --verify-gate --inject-bias; then
+            echo "expected injected bias to fail the fairness gate"
+            exit 1
+          fi
+      - run: pytest -v tests/e2e/test_full_v36_system.py
 

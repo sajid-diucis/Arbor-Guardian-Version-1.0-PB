@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fairness_audit import SubgroupFairnessAuditor
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+CONSENT_ACTIVE = "ACTIVE"
+CONSENT_REVOKED = "REVOKED"
+CONSENT_REDIS_TTL_S = 30
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _hash(timestamp: str, prev_hash: str, entry: dict[str, Any]) -> str:
+    payload = json.dumps(
+        {"timestamp": timestamp, "prev_hash": prev_hash, "entry": entry},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+class WormAuditLog:
+    """Append-only WORM audit log for consent governance records."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _last_hash(self) -> str:
+        if not self.path.exists():
+            return "0" * 64
+        last = ""
+        with self.path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    last = line
+        if not last:
+            return "0" * 64
+        return json.loads(last)["hash"]
+
+    def append(self, entry: dict[str, Any]) -> str:
+        timestamp = _now_iso()
+        prev_hash = self._last_hash()
+        record = {
+            "timestamp": timestamp,
+            "prev_hash": prev_hash,
+            "entry": entry,
+            "hash": _hash(timestamp, prev_hash, entry),
+        }
+        with self.path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
+        return record["hash"]
+
+
+class ConsentStore:
+    def __init__(
+        self,
+        redis_client: Any | None = None,
+        pg_pool: Any | None = None,
+    ) -> None:
+        self.redis = redis_client
+        self.pg_pool = pg_pool
+        self._memory: dict[str, str] = {}
+
+    async def _write_redis(self, patient_id: str, status: str) -> None:
+        if self.redis is not None:
+            await self.redis.set(f"consent:{patient_id}", status, ex=CONSENT_REDIS_TTL_S)
+
+    async def record_active(
+        self,
+        patient_id: str,
+        elder_consent_recorded_at: str,
+        guardian_cosign_recorded_at: str,
+        profiling_opt_out: bool,
+    ) -> dict[str, Any]:
+        self._memory[patient_id] = CONSENT_ACTIVE
+        await self._write_redis(patient_id, CONSENT_ACTIVE)
+        if self.pg_pool is not None:
+            async with self.pg_pool.acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO patient_consent (
+                        patient_id, elder_consent_recorded_at,
+                        guardian_cosign_recorded_at, consent_status,
+                        profiling_opt_out, updated_at
+                    )
+                    VALUES ($1, $2, $3, $4, $5, $6)
+                    ON CONFLICT (patient_id) DO UPDATE SET
+                        elder_consent_recorded_at = EXCLUDED.elder_consent_recorded_at,
+                        guardian_cosign_recorded_at = EXCLUDED.guardian_cosign_recorded_at,
+                        consent_status = EXCLUDED.consent_status,
+                        profiling_opt_out = EXCLUDED.profiling_opt_out,
+                        updated_at = EXCLUDED.updated_at
+                    """,
+                    patient_id,
+                    elder_consent_recorded_at,
+                    guardian_cosign_recorded_at,
+                    CONSENT_ACTIVE,
+                    profiling_opt_out,
+                    _now_iso(),
+                )
+        return {
+            "patient_id": patient_id,
+            "consent_status": CONSENT_ACTIVE,
+            "elder_consent_recorded_at": elder_consent_recorded_at,
+            "guardian_cosign_recorded_at": guardian_cosign_recorded_at,
+            "profiling_opt_out": profiling_opt_out,
+        }
+
+    async def revoke(self, patient_id: str) -> dict[str, Any]:
+        self._memory[patient_id] = CONSENT_REVOKED
+        await self._write_redis(patient_id, CONSENT_REVOKED)
+        if self.pg_pool is not None:
+            async with self.pg_pool.acquire() as conn:
+                await conn.execute(
+                    """
+                    UPDATE patient_consent
+                       SET consent_status = $2, updated_at = $3
+                     WHERE patient_id = $1
+                    """,
+                    patient_id,
+                    CONSENT_REVOKED,
+                    _now_iso(),
+                )
+        return {"patient_id": patient_id, "consent_status": CONSENT_REVOKED}
+
+    async def status(self, patient_id: str) -> str:
+        if self.redis is not None:
+            raw = await self.redis.get(f"consent:{patient_id}")
+            if raw is not None:
+                value = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+                return value.upper()
+        return self._memory.get(patient_id, CONSENT_ACTIVE)
+
+
+class ConsentRecordRequest(BaseModel):
+    elder_consent_recorded_at: str
+    guardian_cosign_recorded_at: str
+    profiling_opt_out: bool = False
+
+
+def create_app(
+    store: ConsentStore | None = None,
+    auditor: SubgroupFairnessAuditor | None = None,
+    audit: WormAuditLog | None = None,
+) -> FastAPI:
+    store = store or ConsentStore()
+    auditor = auditor or SubgroupFairnessAuditor()
+    audit = audit or WormAuditLog("data/governance_worm_audit.jsonl")
+    latest_fairness_report: dict[str, Any] = {}
+
+    app = FastAPI(title="Arbor Guardian AI Governance", version="3.6.0")
+
+    @app.post("/api/v1/consent/{patient_id}")
+    async def record_consent(patient_id: str, body: ConsentRecordRequest) -> dict[str, Any]:
+        result = await store.record_active(
+            patient_id,
+            body.elder_consent_recorded_at,
+            body.guardian_cosign_recorded_at,
+            body.profiling_opt_out,
+        )
+        audit.append(
+            {
+                "action": "CONSENT_RECORDED",
+                "patient_id": patient_id,
+                "consent_status": CONSENT_ACTIVE,
+            }
+        )
+        return result
+
+    @app.post("/api/v1/consent/{patient_id}/revoke")
+    async def revoke_consent(patient_id: str) -> dict[str, Any]:
+        result = await store.revoke(patient_id)
+        audit.append(
+            {
+                "action": "CONSENT_REVOKED",
+                "patient_id": patient_id,
+                "consent_status": CONSENT_REVOKED,
+            }
+        )
+        return result
+
+    @app.get("/api/v1/consent/{patient_id}")
+    async def consent_status(patient_id: str) -> dict[str, Any]:
+        status = await store.status(patient_id)
+        if status == CONSENT_REVOKED:
+            raise HTTPException(status_code=403, detail="consent is REVOKED")
+        return {"patient_id": patient_id, "consent_status": CONSENT_ACTIVE}
+
+    @app.get("/api/v1/governance/fairness-report")
+    async def fairness_report() -> dict[str, Any]:
+        return latest_fairness_report
+
+    app.state.consent_store = store
+    app.state.fairness_auditor = auditor
+    app.state.latest_fairness_report = latest_fairness_report
+    return app
+
+
+def main() -> None:
+    import os
+
+    import uvicorn
+
+    port = int(os.getenv("AI_GOVERNANCE_PORT", "8100"))
+    uvicorn.run(create_app(), host="0.0.0.0", port=port)
+
+
+if __name__ == "__main__":
+    main()
