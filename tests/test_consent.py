@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -21,7 +21,7 @@ def test_consent_grant_and_revoke() -> None:
 
 def test_consent_live_bound_default() -> None:
     manager = ConsentManager()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     assert manager.max_revocation_latency_s == 30
     assert manager.is_live_within_bound(now, now + timedelta(seconds=30))
     assert not manager.is_live_within_bound(now, now + timedelta(seconds=31))

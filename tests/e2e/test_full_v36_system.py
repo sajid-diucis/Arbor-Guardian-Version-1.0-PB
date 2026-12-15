@@ -4,7 +4,7 @@ import asyncio
 import json
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +120,7 @@ async def test_scenario_1_warm_dhaka_night_daily_digest_zero_calls(tmp_path) -> 
         humidity_pct=70.0,
         seven_day_norm_c=30.0,
     )
-    alert = engine.classify(state, now=datetime(2026, 6, 1, 3, 0, tzinfo=timezone.utc))
+    alert = engine.classify(state, now=datetime(2026, 6, 1, 3, 0, tzinfo=UTC))
     assert alert is not None
     assert alert.severity == "P4"
     assert alert.code == "ENV_HEAT_DIGEST"
@@ -131,7 +131,7 @@ async def test_scenario_1_warm_dhaka_night_daily_digest_zero_calls(tmp_path) -> 
 @pytest.mark.asyncio
 async def test_scenario_2_nocturnal_bathroom_exit_p2_check_then_p1(tmp_path) -> None:
     engine = PolicyEngine(POLICY_HASH)
-    now = datetime(2026, 6, 2, 2, 30, tzinfo=timezone.utc)
+    now = datetime(2026, 6, 2, 2, 30, tzinfo=UTC)
     p2 = engine.classify(
         GatewayState(
             device_id="bed1",

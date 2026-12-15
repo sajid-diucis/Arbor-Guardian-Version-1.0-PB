@@ -24,7 +24,7 @@ class Stage1Worker:
         hb_interval_s: float = 60.0,
         missed_limit: int = 3,
     ) -> None:
-        self.policy_hash = policy_hash or os.getenv("SAFETY_POLICY_HASH", "sha256:dev")
+        self.policy_hash = policy_hash or os.getenv("SAFETY_POLICY_HASH") or "sha256:dev"
         self.engine = PolicyEngine(self.policy_hash)
         self.hb_interval_s = hb_interval_s
         self.missed_limit = missed_limit

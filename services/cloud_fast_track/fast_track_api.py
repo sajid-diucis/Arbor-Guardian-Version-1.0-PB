@@ -5,10 +5,11 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Callable
+from datetime import UTC, datetime
+from typing import Any
 
 import aiomqtt
 import asyncpg
@@ -47,7 +48,7 @@ return 0
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class StaleSequenceError(RuntimeError):
@@ -243,7 +244,7 @@ class FastTrackDispatcher:
         except AttributeError:
             current = await self.redis.get(key)
             if current is not None and int(seq_no) <= int(current):
-                raise StaleSequenceError("non-monotonic seq_no")
+                raise StaleSequenceError("non-monotonic seq_no") from None
             await self.redis.set(key, str(seq_no))
             accepted = 1
         if not accepted:
@@ -525,7 +526,7 @@ def build_runtime() -> FastAPI:
 def main() -> None:
     app = build_runtime()
     port = int(os.getenv("CLOUD_FAST_TRACK_PORT", "8080"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host="0.0.0.0", port=port)  # noqa: S104
 
 
 if __name__ == "__main__":

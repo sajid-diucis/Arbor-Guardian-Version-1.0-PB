@@ -50,7 +50,7 @@ class SubgroupFairnessAuditor:
 
         report: dict[str, Any] = {"cohorts": {}, "max_subgroup_gap": 0.0}
         for cohort in self.COHORTS:
-            entries = []
+            entries: list[dict[str, Any]] = []
             for label, conf in sorted(gauges[cohort].items()):
                 entries.append(
                     {

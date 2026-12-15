@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +16,7 @@ CONSENT_REDIS_TTL_S = 30
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _hash(timestamp: str, prev_hash: str, entry: dict[str, Any]) -> str:
@@ -50,7 +50,7 @@ class WormAuditLog:
     def append(self, entry: dict[str, Any]) -> str:
         timestamp = _now_iso()
         prev_hash = self._last_hash()
-        record = {
+        record: dict[str, Any] = {
             "timestamp": timestamp,
             "prev_hash": prev_hash,
             "entry": entry,
@@ -212,7 +212,7 @@ def main() -> None:
     import uvicorn
 
     port = int(os.getenv("AI_GOVERNANCE_PORT", "8100"))
-    uvicorn.run(create_app(), host="0.0.0.0", port=port)
+    uvicorn.run(create_app(), host="0.0.0.0", port=port)  # noqa: S104
 
 
 if __name__ == "__main__":

@@ -5,11 +5,16 @@ import hashlib
 import json
 import time
 from dataclasses import dataclass
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.ec import (
+    EllipticCurvePrivateKey,
+    EllipticCurvePublicKey,
+)
 
 ACTUATION_TOKEN_TTL_S = 60
 PROVENANCE_DETERMINISTIC_EDGE_GATE = "DETERMINISTIC_EDGE_GATE"
@@ -46,8 +51,11 @@ class ECDSASigner(Protocol):
 
 class LocalPEMSigner:
     def __init__(self, private_key_pem: str) -> None:
-        self._key = serialization.load_pem_private_key(
-            private_key_pem.encode("utf-8"), password=None
+        self._key = cast(
+            EllipticCurvePrivateKey,
+            serialization.load_pem_private_key(
+                private_key_pem.encode("utf-8"), password=None
+            ),
         )
 
     def sign_digest(self, digest: bytes) -> bytes:
@@ -93,7 +101,10 @@ def sign_payload(signer: ECDSASigner, payload: dict[str, Any]) -> str:
 
 def verify_detached(payload: dict[str, Any], signature_b64: str, public_key_pem: str) -> bool:
     try:
-        key = serialization.load_pem_public_key(public_key_pem.encode("utf-8"))
+        key = cast(
+            EllipticCurvePublicKey,
+            serialization.load_pem_public_key(public_key_pem.encode("utf-8")),
+        )
         digest = hashlib.sha256(canonical_json(payload)).digest()
         key.verify(base64.b64decode(signature_b64), digest, ec.ECDSA(hashes.SHA256()))
         return True
@@ -167,9 +178,9 @@ def verify_actuation_token(
 
 
 def _now_iso() -> str:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _hash(timestamp: str, prev_hash: str, entry: dict[str, Any]) -> str:
@@ -203,7 +214,7 @@ class WormAuditLog:
     def append(self, entry: dict[str, Any]) -> str:
         timestamp = _now_iso()
         prev_hash = self._last_hash()
-        record = {
+        record: dict[str, Any] = {
             "timestamp": timestamp,
             "prev_hash": prev_hash,
             "entry": entry,

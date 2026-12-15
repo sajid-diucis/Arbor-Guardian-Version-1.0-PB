@@ -1,0 +1,114 @@
+static_resources:
+  listeners:
+    - name: arbor_mtls_listener
+      address:
+        socket_address:
+          address: 0.0.0.0
+          port_value: 8443
+      filter_chains:
+        - transport_socket:
+            name: envoy.transport_sockets.tls
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+              require_client_certificate: true
+              common_tls_context:
+                tls_params:
+                  tls_minimum_protocol_version: TLSv1_3
+                  tls_maximum_protocol_version: TLSv1_3
+                tls_certificates:
+                  - certificate_chain:
+                      filename: /etc/envoy/certs/server.crt
+                    private_key:
+                      filename: /etc/envoy/certs/server.key
+                validation_context:
+                  trusted_ca:
+                    filename: /etc/envoy/certs/ca.crt
+          filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: ingress_http
+                codec_type: AUTO
+                route_config:
+                  name: arbor_routes
+                  virtual_hosts:
+                    - name: arbor_vh
+                      domains: ["*"]
+                      routes:
+                        - match:
+                            prefix: /api/v1/fast-track
+                          route:
+                            cluster: cloud_fast_track
+                            timeout: 0.5s
+                        - match:
+                            prefix: /api/v1/incidents/
+                          route:
+                            cluster: cloud_fast_track
+                            timeout: 0.5s
+                        - match:
+                            prefix: /api/v1/ingest/
+                          route:
+                            cluster: ingestion
+                            timeout: 0.5s
+                        - match:
+                            prefix: /api/v1/consent/
+                          route:
+                            cluster: ai_governance
+                            timeout: 0.5s
+                        - match:
+                            prefix: /api/v1/governance/
+                          route:
+                            cluster: ai_governance
+                            timeout: 0.5s
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: cloud_fast_track
+      connect_timeout: 0.5s
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: cloud_fast_track
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: cloud_fast_track
+                      port_value: 8001
+    - name: ingestion
+      connect_timeout: 0.5s
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: ingestion
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: ingestion
+                      port_value: 8000
+    - name: ai_governance
+      connect_timeout: 0.5s
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      load_assignment:
+        cluster_name: ai_governance
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: ai_governance
+                      port_value: 8002
+
+admin:
+  access_log_path: /tmp/envoy_admin_access.log
+  address:
+    socket_address:
+      address: 127.0.0.1
+      port_value: 9901

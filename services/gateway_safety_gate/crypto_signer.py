@@ -3,10 +3,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 
 
 def canonical_json(payload: dict[str, Any]) -> bytes:
@@ -22,8 +23,11 @@ class ECDSASigner(Protocol):
 
 class LocalPEMSigner:
     def __init__(self, private_key_pem: str) -> None:
-        self._key = serialization.load_pem_private_key(
-            private_key_pem.encode("utf-8"), password=None
+        self._key = cast(
+            EllipticCurvePrivateKey,
+            serialization.load_pem_private_key(
+                private_key_pem.encode("utf-8"), password=None
+            ),
         )
 
     def sign_digest(self, digest: bytes) -> bytes:
@@ -64,7 +68,7 @@ class ATECC608BPKCS11Signer:
         import pkcs11  # lazy
 
         self._ensure_session()
-        mechanism = pkcs11.Mechanism(pkcs11.constants.Mechanism.ECDSA)
+        mechanism = pkcs11.Mechanism(pkcs11.constants.Mechanism.ECDSA)  # type: ignore[attr-defined]
         return bytes(self._key.sign(digest, mechanism=mechanism))
 
 

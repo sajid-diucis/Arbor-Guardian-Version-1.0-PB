@@ -1,55 +1,75 @@
-# Arbor Guardian v3.6
+# Arbor Guardian v3.6 — Non-Diagnostic General Wellness & Personal Emergency Response System (PERS)
 
-Non-Diagnostic General Wellness & Personal Emergency Response System (PERS), Years 1-3.
+Years 1–3. Arbor Guardian integrates three edge nodes, a local home/ward safety gate, and a regional
+cloud VPC to classify safety events under strict severity precedence (`P1 > P2 > P4 > P3`) and act on
+them within bounded latency. P1/P2 acute events never touch an LLM, raw biometrics never leave the
+device, AI-generated wellness material carries EU AI Act Art. 50 labels, and non-critical processing
+respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revocation).
 
-Arbor Guardian ingests edge telemetry (wristband, bed-exit timer, acoustic, bedside voice), classifies
-events under strict severity precedence (`P1 > P2 > P4 > P3`), and routes them through dual Safety Gates
-(local + cloud) that must agree on `SAFETY_POLICY_HASH` and an ECDSA P-256 signature. P1/P2 acute events
-never touch an LLM; raw biometrics never leave the device; AI-generated wellness summaries carry EU AI Act
-Art. 50 labels; Bangladesh PDPA 2026 consent (including `PROFILING_OPT_OUT` and live <=30s revocation) is
-enforced for non-critical processing only.
+## v3.6 Architecture Diagram-to-Code Traceability
 
-## Layout
-- `app/main.py` — FastAPI entrypoint (ingest, evaluate, cloud sync, summarize, consent).
-- `app/policy.py` — canonical safety policy hash + ECDSA P-256 sign/verify; dual-gate parity.
-- `app/local_gate.py` — Local Safety Gate + 2.0s WAN-timeout failover.
-- `app/cloud_gate.py` — Cloud Safety Gate + WORM audit + duplicate-dial suppression.
-- `app/biometric_guard.py` — off-device biometric redaction (raw PCM, MFCC, attended-only `emg_*`).
-- `app/consent.py` — PDPA 2026 consent registry with live revocation.
-- `app/llm.py` — P3/P4-only wellness summaries with Art. 50 labeling (guards the critical path).
-- `scripts/generate_policy_keys.py` — generate `SAFETY_POLICY_HASH` + ECDSA P-256 signature for wiring gates.
+| Diagram node | Implementation file(s) | Verification |
+| --- | --- | --- |
+| ESP32-S3 Bedroom Node | `firmware/esp32s3_bedroom_node/src/main.cpp`, `firmware/esp32s3_bedroom_node/include/pin_config.h`, `firmware/esp32s3_bedroom_node/include/audio_ring_buffer.h` | `firmware/tests/test_edge_safety_invariants.cpp` |
+| BLE 5.0 Wristband | `firmware/nrf52840_wristband/src/main.c`, `firmware/nrf52840_wristband/prj.conf` | `firmware/tests/test_edge_safety_invariants.cpp` |
+| Attended-Only Facial sEMG | `firmware/attended_semg_node/src/main.cpp`, `firmware/attended_semg_node/include/semg_dsp.h` | `firmware/tests/test_edge_safety_invariants.cpp` |
+| Mosquitto mTLS | `docker-compose.yml`, `scripts/generate_mtls_certs.sh` | `bash -n scripts/generate_mtls_certs.sh`, `openssl verify -CAfile local_secrets/certs/ca.crt local_secrets/certs/client.crt` |
+| SQLite WAL Outbox | `services/gateway_safety_gate/wal_outbox.py` | `tests/test_local_safety_gate.py` |
+| Stage 1 Bayesian Student-t + T_{i,95} + CUSUM | `services/gateway_stage1/bayesian_model.py`, `services/gateway_stage1/policy_engine.py`, `services/gateway_stage1/stage1_worker.py` | `tests/test_gateway_stage1.py` |
+| Local Safety Gate ATECC608B | `services/gateway_safety_gate/local_safety_gate.py`, `services/gateway_safety_gate/crypto_signer.py` | `tests/test_local_safety_gate.py` |
+| Gammu SIM7600 GSM Failover | `services/gateway_safety_gate/gsm_failover.py` | `tests/test_local_safety_gate.py` |
+| Envoy mTLS Ingress | `config/envoy/envoy.yaml`, `scripts/generate_mtls_certs.sh` | `bash -n scripts/generate_mtls_certs.sh`, `openssl verify -CAfile local_secrets/certs/ca.crt local_secrets/certs/client.crt` |
+| Cloud Fast-Track Dispatcher | `services/cloud_fast_track/fast_track_api.py` | `tests/test_cloud_fast_track.py` |
+| Cloud Safety Gate KMS | `services/cloud_fast_track/cloud_safety_gate.py` | `tests/test_cloud_fast_track.py` |
+| PostgreSQL SSOT + WORM Audit | `docker-compose.yml`, `app/audit.py` | `tests/test_audit.py` |
+| Neo4j 5 Track-A/B Projection | `services/ai_governance/neo4j_projector.py` | `tests/e2e/test_full_v36_system.py` |
+| LangGraph + 4 FastMCP Servers | `services/ai_governance/langgraph_agent.py`, `services/ai_governance/mcp_servers.py` | `tests/e2e/test_full_v36_system.py` |
+| n8n / Actuation Worker | `services/cloud_fast_track/actuation_worker.py`, `workflows/n8n_actuation_workflow.json` | `tests/test_cloud_fast_track.py` |
 
-## Quickstart (local)
+## Operational & Ethical Boundaries
+
+- **Intentional nocturnal bathroom wearable gap.** When `bed_present == true`, the daytime wristband
+  sleeps (<5 µA). Night bathroom safety relies solely on the bed-exit timer
+  (`max(T_{i,95} + 5 min, 18 min)` escalation threshold), acoustic events, and the bedside Bangla voice
+  check. Nocturnal wearable telemetry is never assumed.
+- **Attended-only facial sEMG.** `emg_*` fields are accepted only when
+  `session_mode == "ATTENDED_DAYTIME"` AND `bed_present == false`; all other contexts strip them.
+- **Zero-LLM critical path.** `P1`/`P2` acute events strictly bypass LangGraph, vLLM, and every other LLM.
+- **2026 statutory compliance.** Bangladesh PDPA 2026 live ≤30 s consent revocation and
+  `PROFILING_OPT_OUT` block profiling only; P1/P2 are never blocked. AI-generated summaries carry EU AI
+  Act Art. 50 transparency labels and a non-diagnostic disclaimer.
+
+## Quickstart
+
+### 1. Bootstrap the ৳0 Docker Compose stack
+
 ```sh
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e '.[dev]'
 python scripts/generate_policy_keys.py > .env
-uvicorn app.main:app --reload --port 8000
-```
-
-## Quickstart (Docker)
-```sh
-python scripts/generate_policy_keys.py > .env
 docker compose up --build
 ```
 
-## Endpoints
-- `GET /health`
-- `POST /v3/events/evaluate`
-- `POST /v3/cloud/sync`
-- `POST /v3/summarize`
-- `POST /v3/consent/grant`
-- `POST /v3/consent/revoke`
-- `GET /v3/consent/{user_id}`
+### 2. Generate local mTLS certificates (gitignored under `local_secrets/`)
 
-## Tests
 ```sh
-pytest -q
+bash scripts/generate_mtls_certs.sh
+openssl verify -CAfile local_secrets/certs/ca.crt local_secrets/certs/client.crt
 ```
 
-## Safety invariants enforced in code
-- P1/P2 bypass rate limits, `privacy_paused`, and `PROFILING_OPT_OUT` (`app/precedence.py`).
-- Raw PCM / MFCC / spectrogram always redacted; `emg_*` kept only for `ATTENDED_DAYTIME` with `bed_present == false` (`app/biometric_guard.py`).
-- Both gates load the identical hashed + ECDSA-verified policy (`app/policy.py`); violation raises fail-closed.
-- Gateway WAN timeout >2.0s sets `offline_dispatched=true`; cloud logs WORM audit and never re-dials (`app/local_gate.py`, `app/cloud_gate.py`, `app/audit.py`).
-- LLM summarizer refuses P1/P2 with `CriticalPathViolation` and labels P3/P4 output with Art. 50 (`app/llm.py`).
+### 3. Run the HIL simulator
+
+```sh
+python simulator/hil_simulator.py
+```
+
+### 4. Run the verification suite
+
+```sh
+pytest -v
+ruff check services/ simulator/ tests/
+mypy services/ simulator/
+g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge && /tmp/test_edge
+python -m json.tool workflows/n8n_actuation_workflow.json > /dev/null
+bash -n scripts/generate_mtls_certs.sh
+```

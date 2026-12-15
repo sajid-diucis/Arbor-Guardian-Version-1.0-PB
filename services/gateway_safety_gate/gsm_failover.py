@@ -53,8 +53,8 @@ class GammuSIM7600Driver:
         self.device = device
 
     def _run(self, *args: str, input_text: str | None = None) -> int:
-        proc = subprocess.run(
-            ["gammu", "--device", self.device, *args],
+        proc = subprocess.run(  # noqa: S603
+            ["gammu", "--device", self.device, *args],  # noqa: S607
             input=input_text,
             capture_output=True,
             check=False,
@@ -72,8 +72,8 @@ class GammuSIM7600Driver:
         return code == 0
 
     def poll_inbound_sms(self) -> list[InboundSMS]:
-        proc = subprocess.run(
-            ["gammu", "--device", self.device, "getallsms"],
+        proc = subprocess.run(  # noqa: S603
+            ["gammu", "--device", self.device, "getallsms"],  # noqa: S607
             capture_output=True,
             text=True,
             check=False,

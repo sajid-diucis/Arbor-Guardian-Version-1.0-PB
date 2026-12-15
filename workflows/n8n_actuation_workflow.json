@@ -1,0 +1,94 @@
+{
+  "name": "Arbor Guardian P1/P2 Actuation Workflow",
+  "nodes": [
+    {
+      "id": "arbor-webhook",
+      "name": "Arbor P1/P2 Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "arbor-p1-p2-actuation",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "validate-token",
+      "name": "Validate X-Actuation-Token",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "parameters": {
+        "functionCode": "const headers = $json.headers || {};\nconst token = headers['X-Actuation-Token'] || headers['x-actuation-token'];\nif (!token || token.length === 0) {\n  throw new Error('Missing X-Actuation-Token header; refusing actuation');\n}\nreturn [{ json: { ...$json, actuation_token: token } }];"
+      }
+    },
+    {
+      "id": "tier1-onsite",
+      "name": "Tier 1 On-Site Guard/Nurse",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [440, -120],
+      "parameters": {
+        "functionCode": "return [{\n  json: {\n    branch: 'TIER_1',\n    actions: [\n      { channel: 'TWILIO_VOICE', dtmf_gather: '1', recipient_kind: 'onsite_guard_nurse' },\n      { channel: 'WHATSAPP', recipient_kind: 'onsite_guard_nurse' },\n      { channel: 'ACTION_CARD_999', recipient_kind: 'onsite_guard_nurse' }\n    ],\n    matched_header: 'X-Actuation-Token'\n  }\n}];"
+      }
+    },
+    {
+      "id": "tier2-family-bd",
+      "name": "Tier 2 Local Family BD",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [440, 0],
+      "parameters": {
+        "functionCode": "return [{\n  json: {\n    branch: 'TIER_2',\n    actions: [\n      { channel: 'TWILIO_VOICE', recipient_kind: 'local_family_bd' },\n      { channel: 'BD_SMS_GATEWAY', lang: 'bn', text: 'Arbor Guardian জরুরি অ্যালার্ট: আপনার প্রিয়জনের জন্য তাৎক্ষণিক সহায়তা প্রয়োজন।' }\n    ]\n  }\n}];"
+      }
+    },
+    {
+      "id": "tier3-diaspora",
+      "name": "Tier 3 Diaspora UK/US/EU",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [440, 120],
+      "parameters": {
+        "functionCode": "return [{\n  json: {\n    branch: 'TIER_3',\n    actions: [\n      {\n        channel: 'BILINGUAL_BRIEF',\n        text_en: 'Local responders have been dialed.',\n        text_bn: 'স্থানীয় সাড়াদানকারীদের কল করা হয়েছে।',\n        disclosure: 'AI-generated, non-diagnostic wellness information per EU AI Act Art. 50.'\n      }\n    ]\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Arbor P1/P2 Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate X-Actuation-Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate X-Actuation-Token": {
+      "main": [
+        [
+          {
+            "node": "Tier 1 On-Site Guard/Nurse",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Tier 2 Local Family BD",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Tier 3 Diaspora UK/US/EU",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

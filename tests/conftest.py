@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -36,7 +36,7 @@ def make_event(
     return TelemetryEvent(
         event_id=event_id,
         device_id="dev-1",
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
         severity=severity,
         event_type="WELLNESS",
         session_mode=session_mode,

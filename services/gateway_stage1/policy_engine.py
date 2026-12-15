@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -83,7 +83,7 @@ class PolicyEngine:
         return float(np.percentile(self._t_i95_history, 95))
 
     def classify(self, state: GatewayState, now: datetime | None = None) -> AlertDetail | None:
-        current = now or datetime.now(timezone.utc)
+        current = now or datetime.now(UTC)
         t_i95 = state.t_i95_min if state.t_i95_min > 0.0 else self.rolling_t_i95()
         alerts: list[AlertDetail] = []
 

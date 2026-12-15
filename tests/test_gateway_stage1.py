@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -74,7 +74,7 @@ def test_t_i95_triggers_p2_check_then_p1_escalation() -> None:
 
 def test_dhaka_heat_tiers_suppress_calls_and_rate_limit_high() -> None:
     engine = PolicyEngine(policy_hash="sha256:test")
-    winter = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    winter = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     mild_warm = engine.classify(
         GatewayState(device_id="d1", temp_c=31.0, humidity_pct=75.0), now=winter
     )
@@ -127,7 +127,7 @@ def test_180s_missed_heartbeat_triggers_hub_offline() -> None:
 
 def test_p1_overrides_p3_p4_simultaneously() -> None:
     engine = PolicyEngine(policy_hash="sha256:test")
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     state = GatewayState(
         device_id="d1",
         wristband_sos=True,

@@ -3,14 +3,17 @@ name: ci-safety-gate
 on:
   push:
     paths:
-      - services/gateway_stage1/**
-      - services/cloud_fast_track/**
-      - services/ai_governance/**
+      - app/**
+      - services/**
       - firmware/**
-      - tests/test_gateway_stage1.py
-      - tests/test_cloud_fast_track.py
-      - tests/e2e/**
+      - tests/**
+      - config/envoy/**
+      - workflows/**
+      - scripts/**
       - docker-compose.yml
+      - pyproject.toml
+      - README.md
+      - .github/workflows/ci-safety-gate.yml
   pull_request:
 
 jobs:
@@ -33,6 +36,7 @@ jobs:
           python-version: "3.12"
       - run: pip install pytest -r services/gateway_safety_gate/requirements.txt
       - run: pytest -v tests/test_local_safety_gate.py
+
   cloud-fast-track:
     runs-on: ubuntu-latest
     steps:
@@ -42,12 +46,14 @@ jobs:
           python-version: "3.12"
       - run: pip install pytest -r services/cloud_fast_track/requirements.txt
       - run: pytest -v tests/test_cloud_fast_track.py
+
   edge-firmware:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge
       - run: /tmp/test_edge
+
   ai-governance:
     runs-on: ubuntu-latest
     steps:
@@ -64,3 +70,15 @@ jobs:
           fi
       - run: pytest -v tests/e2e/test_full_v36_system.py
 
+  static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff mypy
+      - run: ruff check services/ simulator/ tests/
+      - run: mypy services/ simulator/
+      - run: bash -n scripts/generate_mtls_certs.sh
+      - run: python -m json.tool workflows/n8n_actuation_workflow.json > /dev/null

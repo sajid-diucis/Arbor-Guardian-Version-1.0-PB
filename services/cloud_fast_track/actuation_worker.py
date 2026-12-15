@@ -4,9 +4,9 @@ import asyncio
 import logging
 import os
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 import httpx
 from cloud_safety_gate import ActuationToken, verify_actuation_token
@@ -201,31 +201,36 @@ class TelecomRouter:
     async def voice_call(self, number: str, *, gather_dtmf: bool = True) -> dict[str, Any]:
         if self.mock is not None:
             return await self.mock.voice_call(number, gather_dtmf=gather_dtmf)
-        assert self.twilio is not None
+        if self.twilio is None:
+            raise RuntimeError("Twilio adapter is not configured")
         return await self.twilio.voice_call(number, gather_dtmf=gather_dtmf)
 
     async def send_whatsapp(self, number: str, message: str) -> dict[str, Any]:
         if self.mock is not None:
             return await self.mock.send_whatsapp(number, message)
-        assert self.twilio is not None
+        if self.twilio is None:
+            raise RuntimeError("Twilio adapter is not configured")
         return await self.twilio.send_whatsapp(number, message)
 
     async def send_action_card(self, patient_id: str, text: str) -> dict[str, Any]:
         if self.mock is not None:
             return await self.mock.send_action_card(patient_id, text)
-        assert self.twilio is not None
+        if self.twilio is None:
+            raise RuntimeError("Twilio adapter is not configured")
         return await self.twilio.send_action_card(patient_id, text)
 
     async def send_local_sms(self, number: str, text: str) -> dict[str, Any]:
         if self.mock is not None:
             return await self.mock.send_local_sms(number, text)
-        assert self.bangladesh is not None
+        if self.bangladesh is None:
+            raise RuntimeError("Bangladesh SMS adapter is not configured")
         return await self.bangladesh.send_local_sms(number, text)
 
     async def send_situational_brief(self, recipients: list[str], message: str) -> dict[str, Any]:
         if self.mock is not None:
             return await self.mock.send_situational_brief(recipients, message)
-        assert self.twilio is not None
+        if self.twilio is None:
+            raise RuntimeError("Twilio adapter is not configured")
         return await self.twilio.send_situational_brief(recipients, message)
 
 
