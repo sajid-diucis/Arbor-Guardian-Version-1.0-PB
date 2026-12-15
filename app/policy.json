@@ -1,0 +1,20 @@
+{
+  "policy_id": "SAFETY_POLICY_v3_6",
+  "version": "3.6.0",
+  "precedence": ["P1", "P2", "P4", "P3"],
+  "critical": ["P1", "P2"],
+  "zero_llm_critical_path": true,
+  "zero_raw_biometrics_off_device": true,
+  "wan_timeout_s": 2.0,
+  "suppress_duplicate_failover": true,
+  "attended_only_emg": {
+    "session_mode": "ATTENDED_DAYTIME",
+    "bed_present": false
+  },
+  "rules": [
+    {"event_type": "BED_EXIT_TIMER", "action": "nocturnal_bathroom_safety"},
+    {"event_type": "ACOUSTIC_EVENT", "action": "nocturnal_bathroom_safety"},
+    {"event_type": "VOICE_CHECK", "action": "nocturnal_bathroom_safety"},
+    {"event_type": "AI_SUMMARY", "action": "attach_article_50_label"}
+  ]
+}
