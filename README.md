@@ -89,6 +89,8 @@ bash -n scripts/generate_mtls_certs.sh
   Google/deepmind `medgemma-4b-it` QLoRA serving/rollback plan.
 - `docs/architecture_hybrid_audio.md` — two-tier audio/voice diagram (ESP32-S3 Core 0/1, NVS
   prototype matcher, local WAV/GSM vs. async cloud Whisper-BN, PHI scrub, guards, Neo4j drafts).
+- `docs/architecture_csi_fusion.md` — CSI + Smart Pillow fusion diagram, 5-state truth table,
+  EMA drift clamp/freeze, NVS factory rollback, and watchdog/GSM offline parity.
 - `infra/vllm/model_card_medgemma.md` — AI-BOM/model card, quantization budget, PDPA 2026 and
   EU AI Act Art. 50 compliance.
 - `infra/vllm/model_card_whisper_bn.md` — Whisper-BN LoRA AI-BOM, dialect parity gate, dataset
