@@ -71,6 +71,7 @@ pytest -v
 ruff check services/ simulator/ ml/ tests/
 mypy services/ simulator/ ml/
 python ml/medgemma/dataset_schema.py --validate ml/medgemma/sample_dataset.jsonl
+python ml/medgemma/prepare_public_dataset.py --check-only
 python ml/medgemma/eval_redteam.py --verify
 g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge && /tmp/test_edge
 python -m json.tool device_registry.json > /dev/null

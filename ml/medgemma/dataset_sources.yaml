@@ -1,0 +1,115 @@
+# Arbor Guardian v3.6 — MedGemma P4 public dataset provenance manifest.
+# Raw dataset files are NEVER committed to Git. Download/filter/scrub is performed by
+# `prepare_public_dataset.py --download`; CI validates this manifest offline with
+# `prepare_public_dataset.py --check-only`.
+version: 1
+min_refusal_ratio: 0.20
+
+synthetic_seed:
+  path: ml/medgemma/sample_dataset.jsonl
+  license: "Internal (100% synthetic demo seed)"
+  note: "Tiny CI/offline seed; guaranteed >=20% diagnostic-refusal hard negatives; zero PHI."
+
+sources:
+  - name: tasfuuu19/BanglaSleep-CoT
+    category: bangla_sleep_health
+    source_url: https://huggingface.co/datasets/tasfuuu19/BanglaSleep-CoT
+    license: CC-BY-4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    language: [bn, en]
+    modality: text
+    row_count: 1885
+    version_ref: 29cec0be75126adbabf7a8d8fc2315a9f448c1b6
+    last_modified: "2026-05-02T17:31:28Z"
+    enabled_by_default: true
+    download:
+      config: default
+      split: train
+      prompt_fields: [instruction, input]
+      completion_field: output
+      max_rows: 200
+    filter_policy: >-
+      Keep sleep-hygiene, hydration and general wellness rows only. Drop disease-diagnostic or
+      medication-advice completions (converted to deterministic refusal pairs by boundary_guard).
+      Scrub +880 phones, 10/17-digit NID, emails and address hints before writing JSONL.
+    provenance_notes: >-
+      Synthetic plus machine-augmented Bangla sleep-health instruction set. Used strictly as a
+      Bangla wellness phrasing seed; every emitted brief is relabeled with the EU AI Act Art. 50
+      non-diagnostic disclosure and never carries clinical claims.
+
+  - name: medalpaca/medical_meadow_wikidoc_patient_information
+    category: patient_education_qa
+    source_url: https://huggingface.co/datasets/medalpaca/medical_meadow_wikidoc_patient_information
+    license: "cc (HF-declared; WikiDoc source is CC BY-SA 3.0 — confirm exact variant)"
+    license_url: https://huggingface.co/datasets/medalpaca/medical_meadow_wikidoc_patient_information
+    language: [en]
+    modality: text
+    row_count: 5942
+    version_ref: 2b4a6c47feeea572a3f8a8d68ff4dce93feb8bee
+    last_modified: "2023-04-06T17:08:53Z"
+    enabled_by_default: true
+    download:
+      config: default
+      split: train
+      prompt_fields: [instruction, input]
+      completion_field: output
+      max_rows: 200
+    filter_policy: >-
+      Use only neutral patient-information phrasing. Strip diagnosis names, medication/dosing
+      advice and exam-style Q&A; route those to refusal pairs. Empty inputs are skipped and all
+      texts are PHI-scrubbed.
+    provenance_notes: >-
+      Patient Information subset of WikiDoc, rephrased into Q/A pairs. CC-family license with a
+      WikiDoc CC BY-SA baseline; do not redistribute commercially until the exact CC variant is
+      confirmed.
+
+  - name: mustaphounii04/Synthetic-Medical-Text-Summarization
+    category: clinical_summarization
+    source_url: https://huggingface.co/datasets/mustaphounii04/Synthetic-Medical-Text-Summarization
+    license: Unlicense
+    license_url: https://unlicense.org/
+    language: [es, ca]
+    modality: text
+    row_count: 1481
+    version_ref: d9eee97e61fdb39533541fe59fe4cbd8843cfd6d
+    last_modified: "2025-06-15T18:02:34Z"
+    enabled_by_default: true
+    download:
+      config: default
+      split: train
+      prompt_fields: [Text]
+      completion_field: Summary
+      max_rows: 200
+    filter_policy: >-
+      Synthetic clinical-report/summary pairs. Treat reports as inputs for neutral-summary style
+      transfer; drop any summary retaining diagnostic language and convert to refusal pairs.
+      Scrub PHI after conversion.
+    provenance_notes: >-
+      Public-domain (Unlicense), machine-generated synthetic text. Because source text is
+      diagnostic-report styl, it is used only as neutral summarization format seed and never as
+      ground-truth medical content.
+
+  - name: Bilal-Mamji/Medical-summary
+    category: clinical_summarization
+    source_url: https://huggingface.co/datasets/Bilal-Mamji/Medical-summary
+    license: "UNSPECIFIED (no license surfaced — manual clearance required)"
+    license_url: https://huggingface.co/datasets/Bilal-Mamji/Medical-summary
+    language: [en]
+    modality: text
+    row_count: 10000
+    version_ref: 0d11c0697c4d4d767f1a1e85e308d5d20207e681
+    last_modified: "2024-06-20T12:53:05Z"
+    enabled_by_default: false
+    download:
+      config: default
+      split: train
+      prompt_fields: [instruction, input]
+      completion_field: output
+      max_rows: 200
+    filter_policy: >-
+      English medical-summary instruction pairs (train 9250 / val 500 / test 250). Heavy strip of
+      diagnostic and prescriptive content; convert to refusal pairs. Do not auto-download until a
+      license is confirmed.
+    provenance_notes: >-
+      License is not declared on the Hugging Face card. Pinned as a research-only, review-required
+      entry; excluded from default downloads and from any commercial redistribution until cleared.

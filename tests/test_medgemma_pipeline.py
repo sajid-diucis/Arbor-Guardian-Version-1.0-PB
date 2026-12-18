@@ -177,6 +177,36 @@ def test_dataset_schema_accepts_sample_and_rejects_phi(tmp_path: Path) -> None:
     _ = report.refusal_ratio
 
 
+def test_dataset_sources_manifest_required_fields() -> None:
+    import yaml
+
+    manifest_path = ROOT / "ml" / "medgemma" / "dataset_sources.yaml"
+    manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    sources = manifest["sources"]
+    assert isinstance(sources, list) and len(sources) >= 3
+    required = {"name", "source_url", "license", "language", "filter_policy"}
+    for entry in sources:
+        missing = required - set(entry)
+        assert not missing, f"{entry.get('name')} missing {missing}"
+        assert entry["name"] and entry["source_url"] and entry["license"]
+        assert isinstance(entry["language"], list) and entry["language"]
+        assert entry["filter_policy"].strip()
+
+
+def test_prepare_public_dataset_check_only_exits_zero() -> None:
+    import subprocess
+
+    script = ROOT / "ml" / "medgemma" / "prepare_public_dataset.py"
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(script), "--check-only"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, f"stderr:\n{result.stderr}\nstdout:\n{result.stdout}"
+
+
 def test_zero_llm_critical_path_has_no_medgemma_import() -> None:
     critical_files = (
         ROOT / "services" / "ingestion_adapter.py",

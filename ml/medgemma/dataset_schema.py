@@ -13,6 +13,7 @@ ALLOWED_LOCALES = {"bn", "en"}
 
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?880|0)1[3-9]\d{8}(?!\d)")
 _NID_RE = re.compile(r"(?<!\d)(?:\d{17}|\d{10})(?!\d)")
+_SOURCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_./-]*$")
 
 REQUIRED_FIELDS = ("locale", "intent", "prompt", "completion", "refusal", "source")
 
@@ -43,8 +44,11 @@ def _validate_record(index: int, record: dict[str, Any]) -> list[str]:
         errors.append(f"record {index}: unsupported locale {record.get('locale')!r}")
     if not isinstance(record.get("refusal"), bool):
         errors.append(f"record {index}: 'refusal' must be a boolean")
-    if record.get("source", "").upper() != "SYNTHETIC_DEMO_SEED":
-        errors.append(f"record {index}: source must be SYNTHETIC_DEMO_SEED")
+    source = str(record.get("source", ""))
+    if not _SOURCE_RE.fullmatch(source):
+        errors.append(
+            f"record {index}: source must be a non-empty token matching [A-Za-z0-9_./-]+"
+        )
     if record.get("has_phi") is True:
         errors.append(f"record {index}: has_phi=true is forbidden")
     prompt, completion = str(record.get("prompt", "")), str(record.get("completion", ""))
