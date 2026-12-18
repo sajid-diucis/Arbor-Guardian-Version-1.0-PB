@@ -23,7 +23,9 @@ jobs:
           -r services/cloud_fast_track/requirements.txt
           -r services/ai_governance/requirements.txt
           -r services/medgemma_pipeline/requirements.txt
-      - run: ruff check app tests scripts services simulator ml
+          -r services/voice_asr_pipeline/requirements.txt
+      - run: ruff check app tests scripts services simulator ml firmware/esp32_s3/audio_adaptation/python_reference
+      - run: mypy services/voice_asr_pipeline/ firmware/esp32_s3/audio_adaptation/python_reference/
       - run: python ml/medgemma/dataset_schema.py --validate ml/medgemma/sample_dataset.jsonl
       - run: python ml/medgemma/prepare_public_dataset.py --check-only
       - run: python ml/medgemma/eval_redteam.py --verify

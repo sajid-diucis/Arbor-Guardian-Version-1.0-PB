@@ -1,0 +1,50 @@
+# Public Bangla ASR dataset provenance for the Whisper-LoRA fine-tune.
+# Raw audio/transcripts are never committed to Git; audio is fetched, filtered,
+# normalized (Unicode NFC), and PHI-scrubbed by the training pipeline.
+version: 1
+min_validated_hours: 20
+max_dialect_parity_gap: 0.05
+
+sources:
+  - name: OpenSLR 53 (Large Bengali ASR training data set)
+    source_url: https://www.openslr.org/53/
+    license: CC-BY-SA-4.0
+    license_url: https://creativecommons.org/licenses/by-sa/4.0/
+    language: [bn]
+    modality: audio + transcripts
+    row_count: "~196,000 utterances"
+    dialect_coverage: mixed official bangla
+    enabled_by_default: true
+    filter_policy: >-
+      Keep validated utterances with normalized NFC Bangla transcripts. Drop clips with
+      transcript/audio duration mismatch >15%, strip embedded phone/NID tokens, and split
+      held-out eval sets by speaker to prevent leakage.
+
+  - name: Mozilla Common Voice (Bengali locale)
+    source_url: https://commonvoice.mozilla.org/bn
+    hf_dataset: mozilla-foundation/common_voice_17_0
+    license: CC0-1.0
+    license_url: https://creativecommons.org/publicdomain/zero/1.0/
+    language: [bn]
+    modality: audio + transcripts
+    row_count: "~1.05M clips / ~49 validated hours (pin release snapshot before use)"
+    dialect_coverage: crowdsourced diaspora + Bangladesh accents
+    enabled_by_default: true
+    filter_policy: >-
+      Use `validated` clips only; normalize transcripts to NFC; map `client_id`/`age`/`gender`
+      to fairness subgroups; drop clips under 0.5s or over 30s; PHI-scrub accidental
+      phone/NID/email strings before training.
+
+  - name: future_consented_elderly_hypophonia_corpus
+    source_url: "internal consent ledger (not public)"
+    license: "CONSENTED_PROPRIETARY (planned; explicit two-party Bangla consent required)"
+    license_url: ""
+    language: [bn]
+    modality: audio + transcripts + primary-deficit tags
+    row_count: "5-20 hours planned (zero raw audio committed to Git)"
+    dialect_coverage: [standard_dhaka, sylheti, chittagonian]
+    enabled_by_default: false
+    filter_policy: >-
+      Only opt-in, consented utterances under >30s rolling consent. Audio is stored encrypted at
+      rest, decrypted in a regional VPC for training, and never leaves the pipeline. Enforce a
+      >=20% diagnostic-refusal/non-speech negative split for the intent classifier.

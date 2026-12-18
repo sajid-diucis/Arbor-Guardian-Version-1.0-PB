@@ -73,6 +73,7 @@ mypy services/ simulator/ ml/
 python ml/medgemma/dataset_schema.py --validate ml/medgemma/sample_dataset.jsonl
 python ml/medgemma/prepare_public_dataset.py --check-only
 python ml/medgemma/eval_redteam.py --verify
+mypy services/voice_asr_pipeline/ firmware/esp32_s3/audio_adaptation/python_reference/
 g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge && /tmp/test_edge
 python -m json.tool device_registry.json > /dev/null
 bash -n scripts/generate_mtls_certs.sh
@@ -86,7 +87,11 @@ bash -n scripts/generate_mtls_certs.sh
   and the tagged-release process.
 - `docs/architecture_medgemma.md` — MedGemma P4 pipeline diagram, guard layers, and the
   Google/deepmind `medgemma-4b-it` QLoRA serving/rollback plan.
+- `docs/architecture_hybrid_audio.md` — two-tier audio/voice diagram (ESP32-S3 Core 0/1, NVS
+  prototype matcher, local WAV/GSM vs. async cloud Whisper-BN, PHI scrub, guards, Neo4j drafts).
 - `infra/vllm/model_card_medgemma.md` — AI-BOM/model card, quantization budget, PDPA 2026 and
   EU AI Act Art. 50 compliance.
+- `infra/vllm/model_card_whisper_bn.md` — Whisper-BN LoRA AI-BOM, dialect parity gate, dataset
+  provenance, VRAM budget, and rollback procedure.
 - `services/crypto_shredding.py` — per-patient DEK generation, wrapping, rotation, and erasure
   (verified by `tests/test_crypto_shredding.py`).

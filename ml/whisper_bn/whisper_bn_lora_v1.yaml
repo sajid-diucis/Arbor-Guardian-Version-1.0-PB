@@ -1,0 +1,55 @@
+# Reproducible Whisper-LoRA fine-tune config for regional Bangla ASR (v1).
+# This model serves ONLY the async non-urgent voice tier. P1/P2 detection never
+# touches this adapter and remains 100% deterministic on the ESP32-S3 edge.
+base_model: "openai/whisper-small"
+adapter_name: "whisper-bn-lora-v1"
+adapter_version: "1.0.0"
+seed: 42
+dtype: "bf16"
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: ["q_proj", "v_proj", "out_proj"]
+  bias: "none"
+
+training:
+  num_epochs: 3
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 4
+  learning_rate: 1.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  gradient_checkpointing: true
+  max_audio_seconds: 30
+  save_strategy: "epoch"
+
+dialects:
+  - standard_dhaka
+  - sylheti
+  - chittagonian
+  # Future consented elderly hypophonia audio slots in here (5-20 h); zero raw
+  # audio is committed to Git.
+
+dataset:
+  manifest: "ml/whisper_bn/dataset_sources_bn_asr.yaml"
+  prepared_manifest: "artifacts/whisper_bn_prepared.json"
+  min_validated_clips_per_dialect: 500
+  hypophonia_augmentation:
+    speed_perturbation: [0.9, 1.1]
+    spectral_augmentation: true
+
+evaluation:
+  wer_target_per_dialect: 0.25
+  max_dialect_parity_gap: 0.05   # <=5.0% WER disparity across Dhaka/Sylheti/Chittagonian
+  diagnostic_leakage_catch_target: 0.99
+
+output:
+  adapter_dir: "artifacts/whisper_bn/whisper-bn-lora-v1"
+  merged_model_dir: "artifacts/whisper_bn/whisper-small-bn-merged"
+
+artifact_metadata:
+  adapter_sha256: ""
+  peft_revision: ""
