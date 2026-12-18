@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.models import ConsentRecord
 
@@ -20,7 +20,7 @@ class ConsentManager:
         record = ConsentRecord(
             user_id=user_id,
             profiling_opt_out=profiling_opt_out,
-            granted_at=now or datetime.now(timezone.utc),
+            granted_at=now or datetime.now(UTC),
         )
         self._records[user_id] = record
         return record
@@ -29,14 +29,14 @@ class ConsentManager:
         record = self._records.get(user_id)
         if record is None:
             raise KeyError(user_id)
-        record.revoked_at = now or datetime.now(timezone.utc)
+        record.revoked_at = now or datetime.now(UTC)
         return record
 
     def is_revoked_at(self, user_id: str, now: datetime | None = None) -> bool:
         record = self._records.get(user_id)
         if record is None:
             return False
-        current = now or datetime.now(timezone.utc)
+        current = now or datetime.now(UTC)
         return record.revoked_at is not None and record.revoked_at <= current
 
     def is_live_within_bound(self, revoked_at: datetime, observed_at: datetime) -> bool:

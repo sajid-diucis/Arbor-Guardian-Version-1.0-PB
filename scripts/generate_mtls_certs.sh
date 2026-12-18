@@ -33,8 +33,11 @@ openssl x509 -req -in "$CERT_DIR/client.csr" \
   -CA "$CERT_DIR/ca.crt" -CAkey "$CERT_DIR/ca.key" -CAcreateserial \
   -days 825 -sha256 -out "$CERT_DIR/client.crt"
 
+openssl ecparam -name prime256v1 -genkey -noout -out "$CERT_DIR/gate_ecdsa_priv.pem"
+openssl ec -in "$CERT_DIR/gate_ecdsa_priv.pem" -pubout -out "$CERT_DIR/gate_ecdsa_pub.pem"
+
 rm -f "$CERT_DIR/server.csr" "$CERT_DIR/client.csr" "$CERT_DIR/server_ext.cnf"
-chmod 600 "$CERT_DIR/ca.key" "$CERT_DIR/server.key" "$CERT_DIR/client.key"
+chmod 600 "$CERT_DIR/ca.key" "$CERT_DIR/server.key" "$CERT_DIR/client.key" "$CERT_DIR/gate_ecdsa_priv.pem"
 chmod 644 "$CERT_DIR/ca.crt" "$CERT_DIR/server.crt" "$CERT_DIR/client.crt"
 
 echo "generated mTLS certificates in $CERT_DIR"

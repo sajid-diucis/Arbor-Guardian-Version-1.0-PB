@@ -155,7 +155,7 @@ async def guardrail_text(
 
 
 def _load_fastmcp() -> Any:
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp import FastMCP  # type: ignore[attr-defined]
 
     return FastMCP
 

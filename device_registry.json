@@ -1,0 +1,8 @@
+{
+  "esp32s3-dhaka-bed-001": {
+    "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1qcQwq/TnFBjpQDG22tIBaJFOYMC\nvEmSTCj1GIo5Ku5RQsHgdXk+k+sknLvVHsrXMu0cydW+d+J3nSI45NMqeg==\n-----END PUBLIC KEY-----\n",
+    "patient_id": "p1",
+    "tenant_id": "t1",
+    "telemetry_origin": "EDGE_MQTT"
+  }
+}

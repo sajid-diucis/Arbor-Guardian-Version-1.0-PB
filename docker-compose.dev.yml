@@ -1,0 +1,252 @@
+name: arbor-guardian-dev
+
+services:
+  postgres:
+    image: timescale/timescaledb-ha:pg16.4-ts2.16.1
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: arbor
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_PASSWORD:?}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - pgdata:/home/postgres/pgdata/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d arbor"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.4.1-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    ports:
+      - "127.0.0.1:1883:1883"
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-h", "127.0.0.1", "-t", "health", "-C", "1", "-W", "3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  neo4j:
+    image: neo4j:5.24.2-community
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    environment:
+      NEO4J_AUTH: ${NEO4J_AUTH:?}
+    volumes:
+      - neo4jdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:7474 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  arbor-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      ARBOR_ENV: dev
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:?}
+      SAFETY_POLICY_PUBLIC_KEY_PEM_B64: ${SAFETY_POLICY_PUBLIC_KEY_PEM_B64:?}
+      SAFETY_POLICY_SIGNATURE_HEX: ${SAFETY_POLICY_SIGNATURE_HEX:?}
+      SAFETY_POLICY_REQUIRE_SIGNATURE: "true"
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/arbor
+      REDIS_URL: redis://redis:6379/0
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      AUDIT_LOG_PATH: /srv/data/worm_audit.jsonl
+    volumes:
+      - audit_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  arbor-stage1:
+    build:
+      context: .
+      dockerfile: services/gateway_stage1/Dockerfile
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:?}
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import socket; socket.create_connection(('mosquitto',1883),2)" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  arbor-safety-gate:
+    build:
+      context: .
+      dockerfile: services/gateway_safety_gate/Dockerfile
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:?}
+      CLOUD_FAST_TRACK_URL: http://cloud-fast-track:8080
+      SAFETY_GATE_KEY_PEM_PATH: /run/secrets/gate_ecdsa_priv.pem
+      GSM_ENABLED: "0"
+      GSM_TIER1_NUMBER: ""
+      GSM_TIER2_NUMBER: ""
+      GSM_AUTHORIZED_RESPONDERS: ""
+      WAN_TIMEOUT_S: "2.0"
+      GATEWAY_OUTBOX_DB: /srv/data/gateway_outbox.sqlite
+    volumes:
+      - ./local_secrets/certs/gate_ecdsa_priv.pem:/run/secrets/gate_ecdsa_priv.pem:ro
+      - safety_gate_data:/srv/data
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import socket; socket.create_connection(('mosquitto',1883),2)" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  cloud-fast-track:
+    build:
+      context: .
+      dockerfile: services/cloud_fast_track/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/arbor
+      REDIS_URL: redis://redis:6379/0
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:?}
+      CLOUD_GATE_KEY_PEM: ${CLOUD_GATE_KEY_PEM:?}
+      TELECOM_MODE: ${TELECOM_MODE:-MOCK}
+      ESCALATION_TIMEOUT_SECONDS: ${ESCALATION_TIMEOUT_SECONDS:-90}
+      AUDIT_LOG_PATH: /srv/data/worm_audit.jsonl
+    volumes:
+      - audit_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ai-governance:
+    build:
+      context: .
+      dockerfile: services/ai_governance/Dockerfile
+    ports:
+      - "127.0.0.1:8100:8100"
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/arbor
+      REDIS_URL: redis://redis:6379/0
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?}
+      VLLM_BASE_URL: ${VLLM_BASE_URL:-}
+      VLLM_MODEL: ${VLLM_MODEL:-local-fallback}
+      VLLM_MODE: ${VLLM_MODE:-LOCAL_FALLBACK}
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:?}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import socket; socket.create_connection(('127.0.0.1',8100),2)" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  n8n:
+    image: n8nio/n8n:1.68.0
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      N8N_SECURE_COOKIE: "true"
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?}
+    volumes:
+      - grafana_data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
+  neo4jdata:
+  n8n_data:
+  grafana_data:
+  audit_data:
+  safety_gate_data:

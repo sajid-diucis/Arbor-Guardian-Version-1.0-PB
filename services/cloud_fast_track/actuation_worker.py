@@ -238,7 +238,11 @@ EscalationCallback = Callable[[str], Awaitable[None]]
 
 
 class ActuationWorker:
-    """Verifies Cloud gate tokens then fans out all tiers simultaneously at t=0s."""
+    """Sole actuation path: verifies Cloud gate tokens then fans out all tiers at t=0s.
+
+    No external n8n fan-out is used for P1/P2 actuation; this worker is the single
+    source of truth, which keeps offline-dispatch dedup auditable in one place.
+    """
 
     def __init__(
         self,

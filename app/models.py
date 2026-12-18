@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class Severity(str, Enum):
+class Severity(StrEnum):
     P1 = "P1"
     P2 = "P2"
     P3 = "P3"
@@ -20,7 +20,7 @@ SEVERITY_RANK: dict[Severity, int] = {sev: idx for idx, sev in enumerate(SEVERIT
 CRITICAL_SEVERITIES: frozenset[Severity] = frozenset((Severity.P1, Severity.P2))
 
 
-class SessionMode(str, Enum):
+class SessionMode(StrEnum):
     ATTENDED_DAYTIME = "ATTENDED_DAYTIME"
     UNATTENDED_DAYTIME = "UNATTENDED_DAYTIME"
     NOCTURNAL = "NOCTURNAL"

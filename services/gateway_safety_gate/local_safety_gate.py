@@ -8,6 +8,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import aiomqtt
@@ -212,7 +213,12 @@ class LocalSafetyGate:
 
 
 def build_gate() -> LocalSafetyGate:
-    private_key_pem = os.getenv("SAFETY_GATE_KEY_PEM", "")
+    key_path = os.getenv("SAFETY_GATE_KEY_PEM_PATH", "")
+    private_key_pem = (
+        Path(key_path).read_text(encoding="utf-8")
+        if key_path
+        else os.getenv("SAFETY_GATE_KEY_PEM", "")
+    )
     if private_key_pem:
         signer: ECDSASigner = LocalPEMSigner(private_key_pem)
     else:

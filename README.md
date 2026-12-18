@@ -24,7 +24,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | PostgreSQL SSOT + WORM Audit | `docker-compose.yml`, `app/audit.py` | `tests/test_audit.py` |
 | Neo4j 5 Track-A/B Projection | `services/ai_governance/neo4j_projector.py` | `tests/e2e/test_full_v36_system.py` |
 | LangGraph + 4 FastMCP Servers | `services/ai_governance/langgraph_agent.py`, `services/ai_governance/mcp_servers.py` | `tests/e2e/test_full_v36_system.py` |
-| n8n / Actuation Worker | `services/cloud_fast_track/actuation_worker.py`, `workflows/n8n_actuation_workflow.json` | `tests/test_cloud_fast_track.py` |
+| Actuation Worker (sole fan-out path) | `services/cloud_fast_track/actuation_worker.py` | `tests/test_cloud_fast_track.py` |
 
 ## Operational & Ethical Boundaries
 
@@ -70,6 +70,15 @@ pytest -v
 ruff check services/ simulator/ tests/
 mypy services/ simulator/
 g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge && /tmp/test_edge
-python -m json.tool workflows/n8n_actuation_workflow.json > /dev/null
+python -m json.tool device_registry.json > /dev/null
 bash -n scripts/generate_mtls_certs.sh
 ```
+
+## Operations & compliance docs
+
+- `docs/database_rpo.md` — PostgreSQL 16 SSOT, TimescaleDB/pgvector bootstrap, WAL archiving with
+  RPO ≤5 min, and the per-patient DEK crypto-shredding model.
+- `docs/github_security.md` — Dependabot/secret-scanning status, exact branch-protection commands,
+  and the tagged-release process.
+- `services/crypto_shredding.py` — per-patient DEK generation, wrapping, rotation, and erasure
+  (verified by `tests/test_crypto_shredding.py`).

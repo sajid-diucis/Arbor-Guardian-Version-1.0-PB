@@ -31,14 +31,14 @@ def ensure_allowable_severity(severity: str) -> None:
 def _build_graph() -> Any:
     from langgraph.graph import END, StateGraph
 
-    graph = StateGraph(dict)
+    graph = StateGraph(dict)  # type: ignore[type-var]
 
     def digest_node(state: dict[str, Any]) -> dict[str, Any]:
         state["brief_en"] = state.get("text_en", "")
         state["brief_bn"] = state.get("text_bn", "")
         return state
 
-    graph.add_node("digest", digest_node)
+    graph.add_node("digest", digest_node)  # type: ignore[type-var]
     graph.set_entry_point("digest")
     graph.add_edge("digest", END)
     return graph.compile()

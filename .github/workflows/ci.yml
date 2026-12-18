@@ -16,5 +16,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e '.[dev]'
+      - run: >
+          pip install
+          -r services/gateway_stage1/requirements.txt
+          -r services/gateway_safety_gate/requirements.txt
+          -r services/cloud_fast_track/requirements.txt
+          -r services/ai_governance/requirements.txt
       - run: ruff check app tests scripts
       - run: pytest -q

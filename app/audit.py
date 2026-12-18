@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _hash(timestamp: str, prev_hash: str, entry: dict[str, Any]) -> str:
@@ -30,13 +30,15 @@ class WormAuditLog:
     def _last_hash(self) -> str:
         if not self.path.exists():
             return "0" * 64
-        line = ""
+        last = ""
         with self.path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                pass
-        if not line:
+            for line in reversed(handle.readlines()):
+                if line.strip():
+                    last = line
+                    break
+        if not last:
             return "0" * 64
-        return json.loads(line)["hash"]
+        return json.loads(last)["hash"]
 
     def append(self, entry: dict[str, Any]) -> str:
         timestamp = _now_iso()
