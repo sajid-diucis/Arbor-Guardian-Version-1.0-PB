@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "P4BriefOutput",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary_en", "summary_bn"],
+  "properties": {
+    "summary_en": {"type": "string"},
+    "summary_bn": {"type": "string"}
+  }
+}

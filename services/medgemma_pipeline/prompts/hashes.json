@@ -1,0 +1,7 @@
+{
+  "few_shot_examples.v1.jsonl": "63cd28d40d0ad6074527d6ce863528393e5b693047bdddd0e4d5e1e1de7aecfd",
+  "schemas/p4_brief_output.v1.json": "fb1bdcb4866818c5b90e060ae340946fe906de693ff665edcdadc963c3fab98c",
+  "schemas/track_b_draft.v1.json": "5053bab7eab0d07b9fd7db5b3f7d4b4ec56c36af5eb49b33847494862a1c0f37",
+  "system_p4_brief.v1.md": "368ea150fdb2289939e5f243e3873b44688da15e6abe8a79d7ce74b0565769f6",
+  "system_track_b_draft.v1.md": "e73cef44ad0ef72d1100bfb69fc21fda382cc10b5c518689547c48370c341e69"
+}
