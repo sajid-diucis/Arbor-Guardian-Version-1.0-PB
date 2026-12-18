@@ -25,6 +25,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | Neo4j 5 Track-A/B Projection | `services/ai_governance/neo4j_projector.py` | `tests/e2e/test_full_v36_system.py` |
 | LangGraph + 4 FastMCP Servers | `services/ai_governance/langgraph_agent.py`, `services/ai_governance/mcp_servers.py` | `tests/e2e/test_full_v36_system.py` |
 | Actuation Worker (sole fan-out path) | `services/cloud_fast_track/actuation_worker.py` | `tests/test_cloud_fast_track.py` |
+| MedGemma P4 Brief Pipeline (non-diagnostic) | `services/medgemma_pipeline/`, `ml/medgemma/`, `infra/vllm/` | `tests/test_medgemma_pipeline.py`, `python ml/medgemma/eval_redteam.py --verify` |
 
 ## Operational & Ethical Boundaries
 
@@ -67,8 +68,10 @@ python simulator/hil_simulator.py
 
 ```sh
 pytest -v
-ruff check services/ simulator/ tests/
-mypy services/ simulator/
+ruff check services/ simulator/ ml/ tests/
+mypy services/ simulator/ ml/
+python ml/medgemma/dataset_schema.py --validate ml/medgemma/sample_dataset.jsonl
+python ml/medgemma/eval_redteam.py --verify
 g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge && /tmp/test_edge
 python -m json.tool device_registry.json > /dev/null
 bash -n scripts/generate_mtls_certs.sh
@@ -80,5 +83,9 @@ bash -n scripts/generate_mtls_certs.sh
   RPO ≤5 min, and the per-patient DEK crypto-shredding model.
 - `docs/github_security.md` — Dependabot/secret-scanning status, exact branch-protection commands,
   and the tagged-release process.
+- `docs/architecture_medgemma.md` — MedGemma P4 pipeline diagram, guard layers, and the
+  Google/deepmind `medgemma-4b-it` QLoRA serving/rollback plan.
+- `infra/vllm/model_card_medgemma.md` — AI-BOM/model card, quantization budget, PDPA 2026 and
+  EU AI Act Art. 50 compliance.
 - `services/crypto_shredding.py` — per-patient DEK generation, wrapping, rotation, and erasure
   (verified by `tests/test_crypto_shredding.py`).

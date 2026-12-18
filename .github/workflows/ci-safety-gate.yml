@@ -5,6 +5,8 @@ on:
     paths:
       - app/**
       - services/**
+      - ml/**
+      - infra/**
       - firmware/**
       - tests/**
       - config/envoy/**
@@ -85,6 +87,19 @@ jobs:
           fi
       - run: pytest -v tests/e2e/test_full_v36_system.py
 
+  medgemma:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: pip install pytest -r services/medgemma_pipeline/requirements.txt
+      - run: python ml/medgemma/dataset_schema.py --validate ml/medgemma/sample_dataset.jsonl
+      - run: python ml/medgemma/eval_redteam.py --verify
+      - run: pytest -v tests/test_medgemma_pipeline.py
+
   static-analysis:
     runs-on: ubuntu-latest
     steps:
@@ -93,7 +108,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install ruff mypy
-      - run: ruff check services/ simulator/ tests/
-      - run: mypy services/ simulator/
+      - run: ruff check services/ simulator/ ml/ tests/
+      - run: mypy services/ simulator/ ml/
       - run: bash -n scripts/generate_mtls_certs.sh
       - run: python -m json.tool device_registry.json > /dev/null

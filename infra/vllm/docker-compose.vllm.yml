@@ -1,0 +1,41 @@
+# Regional GPU overlay — not part of the default docker compose stack.
+# Run with: docker compose -f infra/vllm/docker-compose.vllm.yml up
+services:
+  medgemma-vllm:
+    image: vllm/vllm-openai:v0.6.6.post1
+    command: >
+      --model google/medgemma-4b-it
+      --served-model-name medgemma-qlora-v1
+      --enable-lora
+      --lora-modules medgemma-qlora-v1=/models/medgemma-qlora-v1
+      --max-model-len 4096
+      --gpu-memory-utilization 0.92
+      --dtype auto
+    environment:
+      HF_TOKEN: ${HF_TOKEN:?Set a gated Hugging Face token}
+      VLLM_ALLOW_RUNTIME_LORA_UPDATING: "false"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./artifacts/medgemma/medgemma-qlora-v1:/models/medgemma-qlora-v1:ro
+      - vllm_hf_cache:/root/.cache/huggingface
+    shm_size: "8gb"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 12G
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  vllm_hf_cache: {}
