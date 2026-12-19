@@ -26,6 +26,10 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | LangGraph + 4 FastMCP Servers | `services/ai_governance/langgraph_agent.py`, `services/ai_governance/mcp_servers.py` | `tests/e2e/test_full_v36_system.py` |
 | Actuation Worker (sole fan-out path) | `services/cloud_fast_track/actuation_worker.py` | `tests/test_cloud_fast_track.py` |
 | MedGemma P4 Brief Pipeline (non-diagnostic) | `services/medgemma_pipeline/`, `ml/medgemma/`, `infra/vllm/` | `tests/test_medgemma_pipeline.py`, `python ml/medgemma/eval_redteam.py --verify` |
+| P4 Care Coordination Bandit / Drift / Nudges / Draft Appointments | `services/care_coordination/bandit_p4.py`, `services/care_coordination/drift_formatter.py`, `services/care_coordination/nudges.py`, `services/care_coordination/appointment.py` | `tests/test_reasoning_failure_modes.py`, `tests/test_v36_safety_invariants.py` |
+| Bounded `T_i,95` Anti-Reward-Hacking Clamp | `services/gateway_stage1/reward_clamp.py` | `tests/test_v36_safety_invariants.py` |
+| Interactive Bedside 2-Way `P2_CHECK` Voice State | `services/care_coordination/bedside_voice_state.py` | `tests/test_v36_safety_invariants.py` |
+| Phase 2 Research Track (sEMG gate + CSI anchor) | `services/research_track/semg_gate.py`, `services/research_track/csi_anchor.py` | `tests/test_v36_safety_invariants.py` |
 
 ## Operational & Ethical Boundaries
 
@@ -89,6 +93,8 @@ bash -n scripts/generate_mtls_certs.sh
   Google/deepmind `medgemma-4b-it` QLoRA serving/rollback plan.
 - `docs/architecture_hybrid_audio.md` — two-tier audio/voice diagram (ESP32-S3 Core 0/1, NVS
   prototype matcher, local WAV/GSM vs. async cloud Whisper-BN, PHI scrub, guards, Neo4j drafts).
+- `docs/architecture_v36_merged.md` — merged Fast/Slow split, bounded `T_i,95` feedback,
+  P4 care coordination, bedside `P2_CHECK` voice contract, and isolated Phase 2 research track.
 - `docs/architecture_csi_fusion.md` — CSI + Smart Pillow fusion diagram, 5-state truth table,
   EMA drift clamp/freeze, NVS factory rollback, and watchdog/GSM offline parity.
 - `infra/vllm/model_card_medgemma.md` — AI-BOM/model card, quantization budget, PDPA 2026 and
