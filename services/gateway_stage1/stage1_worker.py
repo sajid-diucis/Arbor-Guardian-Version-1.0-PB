@@ -51,6 +51,8 @@ class Stage1Worker:
         self._last_seen: dict[str, float] = {}
         self._mini_ups: dict[str, bool] = {}
         self._seq_no: dict[str, int] = {}
+        self._acute_episodes: dict[str, tuple[str, float]] = {}
+        self._acute_group_window_s = 30.0
         self.sessions: SleepSessionTracker = session_tracker or SleepSessionTracker()
 
     def _hub_key(self, tenant: str, patient: str) -> str:
@@ -193,9 +195,21 @@ class Stage1Worker:
                 )
         return alert
 
-    def alert_event_id(self, tenant: str, patient: str) -> str:
-        session = self.sessions.current(self._hub_key(tenant, patient))
-        return session.event_id or uuid.uuid4().hex
+    def alert_event_id(self, tenant: str, patient: str, cause: str | None = None) -> str:
+        key = self._hub_key(tenant, patient)
+        session = self.sessions.current(key)
+        if session.event_id:
+            return session.event_id
+        if cause:
+            episode_key = f"{key}:{cause}"
+            existing = self._acute_episodes.get(episode_key)
+            now = time.monotonic()
+            if existing is not None and now - existing[1] <= self._acute_group_window_s:
+                return existing[0]
+            event_id = uuid.uuid4().hex
+            self._acute_episodes[episode_key] = (event_id, now)
+            return event_id
+        return uuid.uuid4().hex
 
     def envelope(
         self,
@@ -209,7 +223,7 @@ class Stage1Worker:
     ) -> dict[str, Any]:
         key = self._hub_key(tenant, patient)
         env = SafetyEnvelope(
-            event_id=event_id or self.alert_event_id(tenant, patient),
+            event_id=event_id or self.alert_event_id(tenant, patient, alert.code),
             tenant_id=tenant,
             patient_id=patient,
             device_id=device_id,

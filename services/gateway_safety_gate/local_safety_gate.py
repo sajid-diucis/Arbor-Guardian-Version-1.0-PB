@@ -165,9 +165,12 @@ class LocalSafetyGate:
 
         self.outbox.mark_offline_dispatched(incident_id)
         result.offline_dispatched = True
-        self.gsm.dispatch_offline(incident_id)
-        result.gsm_triggered = True
-        await self._publish_wav(tenant, device_id, WAV_ALERT_ID, WAV_ALERT_TRANSCRIPT)
+        dispatched_ok = self.gsm.dispatch_offline(incident_id)
+        result.gsm_triggered = dispatched_ok
+        if dispatched_ok:
+            await self._publish_wav(tenant, device_id, WAV_ALERT_ID, WAV_ALERT_TRANSCRIPT)
+        else:
+            log.error("offline dispatch failed for incident %s; no alert-sent message", incident_id)
         return result
 
     async def _post_fast_track(self, device: str, incident: dict[str, Any], signature: str) -> bool:

@@ -95,24 +95,36 @@ class GSMFailoverService:
     authorized_responders: set[str] = field(default_factory=set)
     sms_text: str = BANGLA_EMERGENCY_SMS
     _acked: set[str] = field(default_factory=set)
+    _dispatched: dict[str, bool] = field(default_factory=dict)
 
-    def dispatch_offline(self, incident_id: str) -> None:
+    def dispatch_offline(self, incident_id: str) -> bool:
+        """Send offline contacts once per incident; return True when any contact succeeded."""
+        if incident_id in self._dispatched:
+            return self._dispatched[incident_id]
         if not self.tier1_number:
-            return
-        self._send_alert_sms()
-        self._place_voice_calls()
+            self._dispatched[incident_id] = False
+            return False
+        sms_ok = self._send_alert_sms()
+        calls_ok = self._place_voice_calls()
+        sent = sms_ok or calls_ok
+        self._dispatched[incident_id] = sent
+        return sent
 
-    def _send_alert_sms(self) -> None:
+    def _send_alert_sms(self) -> bool:
+        ok = False
         if self.tier1_number:
-            self.driver.send_sms(self.tier1_number, self.sms_text)
+            ok = bool(self.driver.send_sms(self.tier1_number, self.sms_text)) or ok
         if self.tier2_number:
-            self.driver.send_sms(self.tier2_number, self.sms_text)
+            ok = bool(self.driver.send_sms(self.tier2_number, self.sms_text)) or ok
+        return ok
 
-    def _place_voice_calls(self) -> None:
+    def _place_voice_calls(self) -> bool:
+        ok = False
         if self.tier1_number:
-            self.driver.place_voice_call(self.tier1_number)
+            ok = bool(self.driver.place_voice_call(self.tier1_number)) or ok
         if self.tier2_number:
-            self.driver.place_voice_call(self.tier2_number)
+            ok = bool(self.driver.place_voice_call(self.tier2_number)) or ok
+        return ok
 
     def redial(self, incident_id: str) -> bool:
         if incident_id in self._acked:
