@@ -237,6 +237,25 @@ class LocalSafetyGate:
                 for incident_id in incident_ids:
                     self.outbox.mark_ack_status(incident_id, "ACK_SMS_1")
 
+    async def retry_pending_dispatch(self) -> None:
+        """Finish incomplete offline GSM dispatch without waiting for a new alert."""
+        for row in self.outbox.list_pending_gsm():
+            incident_id = str(row["incident_id"])
+            if row.get("synced_to_cloud") or row.get("cloud_acked"):
+                continue
+            if str(row.get("ack_status", "")) in {"ACK_CLOUD", "ACK_SMS_1"}:
+                continue
+            if self.gsm.has_pending_dispatch(incident_id):
+                self.gsm.dispatch_offline(incident_id)
+
+    async def _dispatch_retry_loop(self) -> None:
+        while True:
+            await asyncio.sleep(15)
+            try:
+                await self.retry_pending_dispatch()
+            except Exception:
+                log.exception("offline dispatch retry pass failed")
+
     async def run(self) -> None:
         host = os.getenv("MQTT_HOST", "localhost")
         port = int(os.getenv("MQTT_PORT", "1883"))
@@ -253,6 +272,7 @@ class LocalSafetyGate:
             tasks = [
                 asyncio.create_task(self._wan_recovery_loop()),
                 asyncio.create_task(self._gsm_poll_loop()),
+                asyncio.create_task(self._dispatch_retry_loop()),
             ]
             try:
                 async for message in client.messages:
