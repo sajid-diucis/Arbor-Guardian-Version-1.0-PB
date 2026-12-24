@@ -85,8 +85,12 @@ class Phase1Driver:
         codes = {str(item.get("code")) for item in found}
         if "P2_CHECK" not in codes:
             raise RuntimeError(f"[CASE A] missing gentle check in {codes}")
-        if "P1" not in severities:
+        p1_items = [item for item in found if str(item.get("severity")) == "P1"]
+        if not p1_items:
             raise RuntimeError(f"[CASE A] missing P1 in {severities}")
+        event_ids = {str(item.get("event_id")) for item in p1_items}
+        if len(event_ids) != 1:
+            raise RuntimeError(f"[CASE A] expected one P1 event_id, got {event_ids}")
         print("[CASE A] out-of-bed no answer produced one check and one P1")
 
     async def _case_b(self) -> None:
@@ -99,8 +103,8 @@ class Phase1Driver:
         quiet = [item for item in found if str(item.get("code")) == "MORNING_UP_QUIET"]
         if "P1" in severities:
             raise RuntimeError(f"[CASE B] unexpected P1 in {severities}")
-        if not quiet:
-            raise RuntimeError("[CASE B] missing MORNING_UP_QUIET")
+        if len(quiet) != 1:
+            raise RuntimeError(f"[CASE B] expected one MORNING_UP_QUIET, got {len(quiet)}")
         print("[CASE B] morning rise stayed quiet with one family notification")
 
     async def _case_c(self) -> None:

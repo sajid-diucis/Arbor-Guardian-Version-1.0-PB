@@ -56,6 +56,7 @@ class Stage1Worker:
         self._acute_episodes: dict[str, tuple[str, float]] = {}
         self._acute_group_window_s = 30.0
         self.sessions: SleepSessionTracker = session_tracker or SleepSessionTracker()
+        self._last_sim_now: dict[str, datetime] = {}
         self._test_clock_from_payload = os.getenv("STAGE1_TEST_CLOCK_FROM_PAYLOAD", "") == "1"
         if self._test_clock_from_payload and os.getenv("SAFETY_ENV", "") == "production":
             raise RuntimeError("STAGE1_TEST_CLOCK_FROM_PAYLOAD is forbidden in production")
@@ -150,6 +151,13 @@ class Stage1Worker:
 
     def _now_local(self) -> datetime:
         return datetime.now(ZoneInfo(self.default_timezone))
+
+    def _ticker_now(self, key: str) -> datetime:
+        if self._test_clock_from_payload:
+            sim_now = self._last_sim_now.get(key)
+            if sim_now is not None:
+                return sim_now
+        return self._now_local()
 
     def _payload_now(self, payload: dict[str, Any]) -> datetime | None:
         if not self._test_clock_from_payload:
@@ -397,23 +405,26 @@ class Stage1Worker:
             payload = json.loads(raw)
         except json.JSONDecodeError:
             return
-        alert, device_id = self._decide(
-            tenant, patient, payload, self._payload_now(payload) or self._now_local()
-        )
+        sim_now = self._payload_now(payload)
+        effective_now = sim_now or self._now_local()
+        if sim_now is not None:
+            self._last_sim_now[self._hub_key(tenant, patient)] = sim_now
+        alert, device_id = self._decide(tenant, patient, payload, effective_now)
         if alert is not None:
             await self._publish_envelope(client, tenant, patient, device_id, alert)
 
     async def _session_ticker(self, client: aiomqtt.Client) -> None:
         while True:
             await asyncio.sleep(TICK_INTERVAL_S)
-            now = self._now_local()
             for key in list(self.sessions._sessions):
                 tenant, patient = key.split("/", 1)
                 session = self.sessions.current(key)
                 if session.state != "ABSENT" or session.event_id in {"", None}:
                     continue
                 payload: dict[str, Any] = {"bed_present": False}
-                alert, device_id = self._decide(tenant, patient, payload, now)
+                alert, device_id = self._decide(
+                    tenant, patient, payload, self._ticker_now(key)
+                )
                 if alert is not None:
                     await self._publish_envelope(
                         client, tenant, patient, device_id, alert, event_id=session.event_id

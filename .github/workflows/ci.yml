@@ -113,8 +113,24 @@ jobs:
           done
           docker compose -f docker-compose.ci.yml logs safety-gate
           exit 1
-      - name: Online cases
-        run: python scripts/ci_phase1_docker.py --cases a,b,c
+      - name: Online case A
+        run: python scripts/ci_phase1_docker.py --cases a
+      - name: Check case A reached the cloud once per contact
+        run: |
+          logs=$(docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color)
+          voice=$(printf '%s\n' "$logs" | grep -c "MOCK_TELECOM voice_call" || true)
+          [ "$voice" = "2" ] || { echo "expected 2 mock telecom voice calls, got $voice"; exit 1; }
+      - name: Online case B
+        run: python scripts/ci_phase1_docker.py --cases b
+      - name: Check case B sent one quiet SMS and no call
+        run: |
+          logs=$(docker compose -f docker-compose.ci.yml logs safety-gate --no-color)
+          quiet=$(printf '%s\n' "$logs" | grep -c "MOCK_QUIET_SMS" || true)
+          calls=$(printf '%s\n' "$logs" | grep -c "MOCK_GSM_CALL" || true)
+          [ "$quiet" = "1" ] || { echo "expected 1 quiet SMS, got $quiet"; exit 1; }
+          [ "$calls" = "2" ] || { echo "expected calls to stay at 2, got $calls"; exit 1; }
+      - name: Online case C
+        run: python scripts/ci_phase1_docker.py --cases c
       - name: Save the stack log
         if: always()
         run: |
