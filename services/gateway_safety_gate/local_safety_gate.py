@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -13,15 +14,23 @@ from typing import Any
 
 import aiomqtt
 import httpx
-from crypto_signer import ECDSASigner, LocalPEMSigner, canonical_json, sign_payload
-from gsm_failover import GammuSIM7600Driver, GSMFailoverService, MockGSMDriver
-from wal_outbox import WalOutbox
+
+_SERVICES_ROOT = Path(__file__).resolve().parents[1]
+if str(_SERVICES_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVICES_ROOT))
+
+from common.envelope import SafetyEnvelope  # noqa: E402
+from crypto_signer import ECDSASigner, LocalPEMSigner, canonical_json, sign_payload  # noqa: E402
+from gsm_failover import GammuSIM7600Driver, GSMFailoverService, MockGSMDriver  # noqa: E402
+from wal_outbox import WalOutbox  # noqa: E402
 
 log = logging.getLogger("gateway.safety_gate")
 
 TOPIC_CLASSIFIED = "v1/+/+/safety/classified"
 TOPIC_INCIDENT_ACK = "v1/+/+/safety/incident_ack"
 
+WAV_CALLING_ID = "calling_for_help_bn"
+WAV_CALLING_TRANSCRIPT = "Arbor Guardian সাহায্যের জন্য কল করছে"
 WAV_ALERT_ID = "alert_dispatched_bn"
 WAV_ALERT_TRANSCRIPT = "Arbor Guardian অ্যালার্ট পাঠিয়েছে, পরিবারকে কল করা হয়েছে"
 WAV_CHECK_ID = "gentle_check_bn"
@@ -31,6 +40,7 @@ WAV_CHECK_TRANSCRIPT = "আপনি কি ঠিক আছেন? সাহা
 @dataclass
 class HandleResult:
     incident_id: str
+    event_id: str = ""
     wav_published: bool = False
     cloud_acked: bool = False
     offline_dispatched: bool = False
@@ -74,62 +84,101 @@ class LocalSafetyGate:
 
     async def _publish_wav(self, tenant: str, device: str, wav_id: str, transcript: str) -> None:
         topic = f"v1/{tenant}/{device}/downlink/wav"
-        payload = {"wav_id": wav_id, "transcript": transcript}
-        await self.downlink_publisher(topic, payload)
+        await self.downlink_publisher(topic, {"wav_id": wav_id, "transcript": transcript})
+
+    @staticmethod
+    def _derive_incident_id(policy_hash: str, event_id: str) -> str:
+        return SafetyEnvelope.derive_incident_id(policy_hash, event_id)
 
     async def handle_envelope(self, topic: str, payload: dict[str, Any]) -> HandleResult:
         parts = topic.split("/")
         if len(parts) < 4:
             raise ValueError(f"unexpected topic: {topic}")
-        tenant, device = parts[1], parts[2]
+        tenant = str(payload.get("tenant_id") or parts[1])
+        patient = str(payload.get("patient_id") or parts[2])
+        device_id = str(payload.get("device_id") or parts[2])
+        gateway_id = str(payload.get("gateway_id") or "gateway-main")
 
         if payload.get("policy_hash") != self.policy_hash:
             log.critical("policy hash mismatch on classified envelope; fail closed")
             raise PolicyMismatchError("SAFETY_POLICY_HASH mismatch")
 
-        severity = str(payload.get("severity", "P4"))
+        severity = str(payload.get("severity", "P4")).upper()
         code = str(payload.get("code", ""))
-        event_id = str(payload.get("event_id", uuid.uuid4().hex))
-        incident_id = str(uuid.uuid4())
-        incident = {
-            "incident_id": incident_id,
-            "event_id": event_id,
-            "tenant": tenant,
-            "device_id": device,
-            "severity": severity,
-            "code": code,
-            "policy_hash": self.policy_hash,
-        }
+        event_id = str(payload.get("event_id") or uuid.uuid4().hex)
+        incident_id = str(
+            payload.get("incident_id")
+            or self._derive_incident_id(self.policy_hash, event_id)
+        )
+
+        if code == "P2_CHECK":
+            await self._publish_wav(tenant, device_id, WAV_CHECK_ID, WAV_CHECK_TRANSCRIPT)
+            return HandleResult(incident_id=incident_id, event_id=event_id, wav_published=True)
+
+        if code == "MORNING_UP_QUIET" and severity == "P4":
+            sent = self.gsm.send_quiet_family_sms(incident_id)
+            return HandleResult(
+                incident_id=incident_id,
+                event_id=event_id,
+                gsm_triggered=sent,
+            )
+
+        if severity not in ("P1", "P2"):
+            return HandleResult(incident_id=incident_id, event_id=event_id)
+
+        envelope = SafetyEnvelope(
+            event_id=event_id,
+            incident_id=incident_id,
+            tenant_id=tenant,
+            patient_id=patient,
+            device_id=device_id,
+            gateway_id=gateway_id,
+            severity=severity,
+            code=code,
+            reason=str(payload.get("reason", "")),
+            policy_hash=self.policy_hash,
+            provenance="DETERMINISTIC_EDGE_GATE",
+            device_ts=(
+                float(payload["device_ts"]) if payload.get("device_ts") is not None else None
+            ),
+            seq_no=(
+                int(payload["seq_no"]) if payload.get("seq_no") is not None else None
+            ),
+            offline_dispatched=False,
+        )
+        incident = envelope.model_dump(mode="json")
+        incident["tenant"] = tenant  # legacy field accepted by cloud dispatcher
+        incident["incident_id"] = incident_id
+        incident["offline_dispatched"] = False
         signature = sign_payload(self.signer, incident)
-        self.outbox.insert(
+        incident_str = canonical_json(incident).decode("utf-8")
+        self.outbox.insert_or_update(
             incident_id=incident_id,
             event_id=event_id,
             severity=severity,
             policy_hash=self.policy_hash,
-            payload_json=canonical_json(incident).decode("utf-8"),
+            payload_json=incident_str,
             ecdsa_sig_b64=signature,
         )
 
-        result = HandleResult(incident_id=incident_id)
-        if severity in ("P1", "P2"):
-            await self._publish_wav(tenant, device, WAV_ALERT_ID, WAV_ALERT_TRANSCRIPT)
-            result.wav_published = True
-        elif code == "P2_CHECK":
-            await self._publish_wav(tenant, device, WAV_CHECK_ID, WAV_CHECK_TRANSCRIPT)
-            result.wav_published = True
+        result = HandleResult(incident_id=incident_id, event_id=event_id)
+        await self._publish_wav(tenant, device_id, WAV_CALLING_ID, WAV_CALLING_TRANSCRIPT)
+        result.wav_published = True
 
-        if severity not in ("P1", "P2"):
-            return result
-
-        if await self._post_fast_track(device, incident, signature):
+        if await self._post_fast_track(device_id, incident, signature):
             self.outbox.mark_cloud_acked(incident_id)
             result.cloud_acked = True
+            await self._publish_wav(tenant, device_id, WAV_ALERT_ID, WAV_ALERT_TRANSCRIPT)
             return result
 
         self.outbox.mark_offline_dispatched(incident_id)
         result.offline_dispatched = True
-        self.gsm.dispatch_offline(incident_id)
-        result.gsm_triggered = True
+        dispatched_ok = self.gsm.dispatch_offline(incident_id)
+        result.gsm_triggered = dispatched_ok
+        if dispatched_ok:
+            await self._publish_wav(tenant, device_id, WAV_ALERT_ID, WAV_ALERT_TRANSCRIPT)
+        else:
+            log.error("offline dispatch failed for incident %s; no alert-sent message", incident_id)
         return result
 
     async def _post_fast_track(self, device: str, incident: dict[str, Any], signature: str) -> bool:
@@ -165,7 +214,10 @@ class LocalSafetyGate:
             device_id = str(incident.get("device_id", ""))
             if await self._post_fast_track(device_id, incident, signature):
                 self.outbox.mark_synced(row["incident_id"])
+                print(f"WAN_RECOVERED {row['incident_id']}", flush=True)
                 synced += 1
+            else:
+                print(f"WAN_RECOVERY_PENDING {row['incident_id']}", flush=True)
         return synced
 
     async def _wan_recovery_loop(self) -> None:
@@ -185,15 +237,42 @@ class LocalSafetyGate:
                 for incident_id in incident_ids:
                     self.outbox.mark_ack_status(incident_id, "ACK_SMS_1")
 
+    async def retry_pending_dispatch(self) -> None:
+        """Finish incomplete offline GSM dispatch without waiting for a new alert."""
+        for row in self.outbox.list_pending_gsm():
+            incident_id = str(row["incident_id"])
+            if row.get("synced_to_cloud") or row.get("cloud_acked"):
+                continue
+            if str(row.get("ack_status", "")) in {"ACK_CLOUD", "ACK_SMS_1"}:
+                continue
+            if self.gsm.has_pending_dispatch(incident_id):
+                self.gsm.dispatch_offline(incident_id)
+
+    async def _dispatch_retry_loop(self) -> None:
+        while True:
+            await asyncio.sleep(15)
+            try:
+                await self.retry_pending_dispatch()
+            except Exception:
+                log.exception("offline dispatch retry pass failed")
+
     async def run(self) -> None:
         host = os.getenv("MQTT_HOST", "localhost")
         port = int(os.getenv("MQTT_PORT", "1883"))
         async with aiomqtt.Client(hostname=host, port=port) as client:
             await client.subscribe(TOPIC_CLASSIFIED)
             await client.subscribe(TOPIC_INCIDENT_ACK)
+
+            async def publish_downlink(topic: str, payload: dict[str, Any]) -> None:
+                await client.publish(
+                    topic, payload=json.dumps(payload, separators=(",", ":")), qos=1
+                )
+
+            self.downlink_publisher = publish_downlink
             tasks = [
                 asyncio.create_task(self._wan_recovery_loop()),
                 asyncio.create_task(self._gsm_poll_loop()),
+                asyncio.create_task(self._dispatch_retry_loop()),
             ]
             try:
                 async for message in client.messages:
@@ -222,7 +301,6 @@ def build_gate() -> LocalSafetyGate:
     if private_key_pem:
         signer: ECDSASigner = LocalPEMSigner(private_key_pem)
     else:
-        # Docker/HIL dev mode: unsigned key injection is blocked at hash check.
         from cryptography.hazmat.primitives.asymmetric import ec
 
         key = ec.generate_private_key(ec.SECP256R1())

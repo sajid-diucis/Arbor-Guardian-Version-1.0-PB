@@ -65,6 +65,7 @@ class MockTelecomAdapter:
             await asyncio.sleep(self.delay_s)
         event = {"kind": kind, "at": time.monotonic(), **kwargs}
         self.events.append(event)
+        print(f"MOCK_TELECOM {kind} {kwargs.get('number', '')}", flush=True)
         return event
 
     async def voice_call(self, number: str, *, gather_dtmf: bool = True) -> dict[str, Any]:

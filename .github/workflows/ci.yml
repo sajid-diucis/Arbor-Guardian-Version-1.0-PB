@@ -32,3 +32,112 @@ jobs:
       - run: python ml/medgemma/prepare_public_dataset.py --check-only
       - run: python ml/medgemma/eval_redteam.py --verify
       - run: pytest -q
+      - run: python scripts/demo_alert_path.py --simulated
+
+  e2e-docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install aiomqtt cryptography
+      - name: Generate gateway key
+        run: |
+          mkdir -p ci_keystore
+          python - <<'PY'
+          from cryptography.hazmat.primitives.asymmetric import ec
+          from cryptography.hazmat.primitives import serialization
+
+          key = ec.generate_private_key(ec.SECP256R1())
+          priv = key.private_bytes(
+              serialization.Encoding.PEM,
+              serialization.PrivateFormat.PKCS8,
+              serialization.NoEncryption(),
+          ).decode()
+          pub = key.public_key().public_bytes(
+              serialization.Encoding.PEM,
+              serialization.PublicFormat.SubjectPublicKeyInfo,
+          ).decode()
+          open("ci_keystore/gate_ecdsa_priv.pem", "w", encoding="utf-8").write(priv)
+          open("ci_keystore/gate_ecdsa_pub.pem", "w", encoding="utf-8").write(pub)
+          PY
+      - name: Start broker and services with the cloud down
+        run: |
+          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate
+      - name: Seed gateway public key
+        run: |
+          ready=0
+          for _ in {1..90}; do
+            if docker compose -f docker-compose.ci.yml exec -T postgres pg_isready -U postgres -d arbor >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            docker compose -f docker-compose.ci.yml ps
+            docker compose -f docker-compose.ci.yml logs postgres --no-color | tail -80
+            echo "postgres did not become ready"
+            exit 1
+          fi
+          docker compose -f docker-compose.ci.yml exec -T postgres psql -U postgres -d arbor -v ON_ERROR_STOP=1 <<SQL
+          INSERT INTO device_registry (device_id, public_key_pem)
+          VALUES ('gateway-main', \$gate\$$(cat ci_keystore/gate_ecdsa_pub.pem)\$gate\$)
+          ON CONFLICT (device_id) DO UPDATE SET public_key_pem = EXCLUDED.public_key_pem;
+          SQL
+      - name: Wait for the MQTT broker
+        run: |
+          for _ in {1..60}; do
+            python -c "import socket; socket.create_connection(('127.0.0.1', 1883), 2)" && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Offline case with GSM failover
+        run: python scripts/ci_phase1_docker.py --cases d
+      - name: Check GSM reached each failed contact once
+        run: |
+          logs=$(docker compose -f docker-compose.ci.yml logs safety-gate)
+          calls=$(printf '%s\n' "$logs" | grep -c "MOCK_GSM_CALL" || true)
+          sms=$(printf '%s\n' "$logs" | grep -c "MOCK_GSM_SMS" || true)
+          [ "$calls" = "2" ] || { echo "expected 2 mock GSM calls, got $calls"; exit 1; }
+          [ "$sms" = "2" ] || { echo "expected 2 mock GSM SMS, got $sms"; exit 1; }
+      - name: Bring the cloud up and wait for sync
+        run: |
+          docker compose -f docker-compose.ci.yml up -d --build cloud-fast-track
+          for _ in {1..60}; do
+            if docker compose -f docker-compose.ci.yml logs safety-gate | grep -q "WAN_RECOVERED"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -f docker-compose.ci.yml logs safety-gate
+          exit 1
+      - name: Online case A
+        run: python scripts/ci_phase1_docker.py --cases a
+      - name: Check case A reached the cloud once per contact
+        run: |
+          logs=$(docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color)
+          voice=$(printf '%s\n' "$logs" | grep -c "MOCK_TELECOM voice_call" || true)
+          [ "$voice" = "2" ] || { echo "expected 2 mock telecom voice calls, got $voice"; exit 1; }
+      - name: Online case B
+        run: python scripts/ci_phase1_docker.py --cases b
+      - name: Check case B sent one quiet SMS and no call
+        run: |
+          logs=$(docker compose -f docker-compose.ci.yml logs safety-gate --no-color)
+          quiet=$(printf '%s\n' "$logs" | grep -c "MOCK_QUIET_SMS" || true)
+          calls=$(printf '%s\n' "$logs" | grep -c "MOCK_GSM_CALL" || true)
+          [ "$quiet" = "1" ] || { echo "expected 1 quiet SMS, got $quiet"; exit 1; }
+          [ "$calls" = "2" ] || { echo "expected calls to stay at 2, got $calls"; exit 1; }
+      - name: Online case C
+        run: python scripts/ci_phase1_docker.py --cases c
+      - name: Save the stack log
+        if: always()
+        run: |
+          mkdir -p logs
+          docker compose -f docker-compose.ci.yml logs --no-color > logs/e2e-docker.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-docker-logs
+          path: logs/e2e-docker.log

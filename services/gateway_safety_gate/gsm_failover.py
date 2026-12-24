@@ -8,6 +8,7 @@ BANGLA_EMERGENCY_SMS = (
     "Arbor Guardian জরুরি অ্যালার্ট: সাহায্য প্রয়োজন, 999 এ কল করুন। "
     "নিশ্চিত করতে 1 লিখে রিপ্লাই দিন"
 )
+BANGLA_QUIET_SMS = "Arbor Guardian: আপনার প্রিয়জন সকালে বিছানা ছেড়েছেন, কিন্তু সাড়া দেননি। একবার খোঁজ নিন।"
 
 
 @dataclass(frozen=True)
@@ -36,10 +37,15 @@ class MockGSMDriver:
 
     def send_sms(self, number: str, text: str) -> bool:
         self.sent_sms.append((number, text))
+        if text == BANGLA_QUIET_SMS:
+            print(f"MOCK_QUIET_SMS {number}", flush=True)
+        else:
+            print(f"MOCK_GSM_SMS {number}", flush=True)
         return True
 
     def place_voice_call(self, number: str) -> bool:
         self.calls.append(number)
+        print(f"MOCK_GSM_CALL {number}", flush=True)
         return True
 
     def poll_inbound_sms(self) -> list[InboundSMS]:
@@ -94,25 +100,82 @@ class GSMFailoverService:
     tier2_number: str = ""
     authorized_responders: set[str] = field(default_factory=set)
     sms_text: str = BANGLA_EMERGENCY_SMS
+    max_contact_attempts: int = 5
     _acked: set[str] = field(default_factory=set)
+    _attempts: dict[tuple[str, str, str], int] = field(default_factory=dict)
+    _channel_ok: dict[tuple[str, str, str], bool] = field(default_factory=dict)
+    _quiet_sent: dict[str, bool] = field(default_factory=dict)
 
-    def dispatch_offline(self, incident_id: str) -> None:
+    def dispatch_offline(self, incident_id: str) -> bool:
+        """Retry only failed contact/channel pairs, up to max_contact_attempts each."""
+        if incident_id in self._acked:
+            return False
+        ok = False
+        for number, channel in self._pending_channels(incident_id):
+            if self._dispatch_channel(incident_id, number, channel):
+                ok = True
+        return ok
+
+    def _pending_channels(self, incident_id: str) -> list[tuple[str, str]]:
+        pending: list[tuple[str, str]] = []
+        for number in self._contacts():
+            for channel in ("sms", "call"):
+                key = (incident_id, number, channel)
+                if self._channel_ok.get(key, False):
+                    continue
+                if self._attempts.get(key, 0) >= self.max_contact_attempts:
+                    continue
+                pending.append((number, channel))
+        return pending
+
+    def has_pending_dispatch(self, incident_id: str) -> bool:
+        return bool(self._pending_channels(incident_id))
+
+    def _contacts(self) -> list[str]:
+        return [number for number in (self.tier1_number, self.tier2_number) if number]
+
+    def _dispatch_channel(self, incident_id: str, number: str, channel: str) -> bool:
+        key = (incident_id, number, channel)
+        if self._channel_ok.get(key, False):
+            return True
+        attempts = self._attempts.get(key, 0)
+        if attempts >= self.max_contact_attempts:
+            return False
+        self._attempts[key] = attempts + 1
+        if channel == "sms":
+            sent = bool(self.driver.send_sms(number, self.sms_text))
+        else:
+            sent = bool(self.driver.place_voice_call(number))
+        if sent:
+            self._channel_ok[key] = True
+        return sent
+
+    def send_quiet_family_sms(self, incident_id: str) -> bool:
+        """Send one non-emergency SMS to the family. Never places a voice call."""
+        if self._quiet_sent.get(incident_id, False):
+            return True
         if not self.tier1_number:
-            return
-        self._send_alert_sms()
-        self._place_voice_calls()
+            return False
+        ok = bool(self.driver.send_sms(self.tier1_number, BANGLA_QUIET_SMS))
+        if ok:
+            self._quiet_sent[incident_id] = True
+        return ok
 
-    def _send_alert_sms(self) -> None:
+    def _send_alert_sms(self) -> bool:
+        ok = False
         if self.tier1_number:
-            self.driver.send_sms(self.tier1_number, self.sms_text)
+            ok = bool(self.driver.send_sms(self.tier1_number, self.sms_text)) or ok
         if self.tier2_number:
-            self.driver.send_sms(self.tier2_number, self.sms_text)
+            ok = bool(self.driver.send_sms(self.tier2_number, self.sms_text)) or ok
+        return ok
 
-    def _place_voice_calls(self) -> None:
+    def _place_voice_calls(self) -> bool:
+        ok = False
         if self.tier1_number:
-            self.driver.place_voice_call(self.tier1_number)
+            ok = bool(self.driver.place_voice_call(self.tier1_number)) or ok
         if self.tier2_number:
-            self.driver.place_voice_call(self.tier2_number)
+            ok = bool(self.driver.place_voice_call(self.tier2_number)) or ok
+        return ok
 
     def redial(self, incident_id: str) -> bool:
         if incident_id in self._acked:

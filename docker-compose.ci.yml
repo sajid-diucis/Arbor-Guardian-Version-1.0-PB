@@ -1,0 +1,113 @@
+name: arbor-ci-alert-path
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: arbor
+    volumes:
+      - ./db/init_ci:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d arbor"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      test:
+        - CMD
+        - mosquitto_pub
+        - -h
+        - 127.0.0.1
+        - -p
+        - "1883"
+        - -t
+        - ci/health
+        - -m
+        - "1"
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  stage1:
+    build:
+      context: .
+      dockerfile: services/gateway_stage1/Dockerfile
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:ci}
+      PERSON_TIMEZONE: Asia/Dhaka
+      STAGE1_TEST_CLOCK_FROM_PAYLOAD: "1"
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+  safety-gate:
+    build:
+      context: .
+      dockerfile: services/gateway_safety_gate/Dockerfile
+    environment:
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:ci}
+      CLOUD_FAST_TRACK_URL: http://cloud-fast-track:8080
+      SAFETY_GATE_KEY_PEM_PATH: /run/secrets/gate_ecdsa_priv.pem
+      GSM_ENABLED: "0"
+      GSM_TIER1_NUMBER: "+8801000000001"
+      GSM_TIER2_NUMBER: "+8801000000002"
+      GSM_AUTHORIZED_RESPONDERS: "+8801000000001"
+      WAN_TIMEOUT_S: "2.0"
+      GATEWAY_OUTBOX_DB: /srv/data/gateway_outbox.sqlite
+    volumes:
+      - ./ci_keystore/gate_ecdsa_priv.pem:/run/secrets/gate_ecdsa_priv.pem:ro
+      - safety_gate_data:/srv/data
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
+  cloud-fast-track:
+    build:
+      context: .
+      dockerfile: services/cloud_fast_track/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      REDIS_URL: redis://redis:6379/0
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:ci}
+      CLOUD_GATE_KEY_PEM: ""
+      TELECOM_MODE: MOCK
+      ESCALATION_TIMEOUT_SECONDS: "90"
+      TIER1_NUMBERS: "+8801400000001"
+      TIER2_NUMBERS: "+8801400000002"
+      AUDIT_LOG_PATH: /srv/data/worm_audit.jsonl
+    volumes:
+      - cloud_audit_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+
+volumes:
+  safety_gate_data: {}
+  cloud_audit_data: {}

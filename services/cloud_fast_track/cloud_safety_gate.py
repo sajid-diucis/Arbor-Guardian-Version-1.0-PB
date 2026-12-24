@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC
@@ -15,6 +16,12 @@ from cryptography.hazmat.primitives.asymmetric.ec import (
     EllipticCurvePrivateKey,
     EllipticCurvePublicKey,
 )
+
+_SERVICES_ROOT = Path(__file__).resolve().parents[1]
+if str(_SERVICES_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVICES_ROOT))
+
+from common.consent import ConsentStore  # noqa: E402
 
 ACTUATION_TOKEN_TTL_S = 60
 PROVENANCE_DETERMINISTIC_EDGE_GATE = "DETERMINISTIC_EDGE_GATE"
@@ -242,49 +249,6 @@ class WormAuditLog:
         return True
 
 
-class ConsentStore:
-    """Redis-first consent with PostgreSQL fallback; live <=30s revocation."""
-
-    def __init__(
-        self,
-        redis_client: Any,
-        postgres_pool: Any | None = None,
-        ttl_s: int = 30,
-    ) -> None:
-        self.redis = redis_client
-        self.postgres_pool = postgres_pool
-        self.ttl_s = ttl_s
-
-    async def _read_redis(self, key: str) -> str | None:
-        raw = await self.redis.get(key)
-        if raw is None:
-            return None
-        return raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
-
-    async def set_revoked(self, patient_id: str) -> None:
-        await self.redis.set(f"consent:{patient_id}", "REVOKED", ex=self.ttl_s)
-
-    async def set_granted(self, patient_id: str) -> None:
-        await self.redis.set(f"consent:{patient_id}", "GRANTED", ex=self.ttl_s)
-
-    async def status(self, patient_id: str) -> str:
-        status = await self._read_redis(f"consent:{patient_id}")
-        if status is not None:
-            return status
-        if self.postgres_pool is not None:
-            async with self.postgres_pool.acquire() as conn:
-                row = await conn.fetchrow(
-                    "SELECT status FROM consent_registry WHERE user_id = $1", patient_id
-                )
-            status = row["status"] if row else "GRANTED"
-            await self.redis.set(f"consent:{patient_id}", status, ex=self.ttl_s)
-            return str(status)
-        return "GRANTED"
-
-    async def is_revoked(self, patient_id: str) -> bool:
-        return (await self.status(patient_id)).upper() == "REVOKED"
-
-
 class CloudSafetyGate:
     """Cloud gate: policy parity, live consent, deterministic provenance, token minting."""
 
@@ -313,8 +277,22 @@ class CloudSafetyGate:
         if deterministic_only and payload.get("provenance") != PROVENANCE_DETERMINISTIC_EDGE_GATE:
             raise ProvenanceError("P1/P2 dispatch requires DETERMINISTIC_EDGE_GATE provenance")
         patient_id = str(payload.get("patient_id") or payload.get("device_id") or "")
-        if self.consent_store is not None and await self.consent_store.is_revoked(patient_id):
-            raise ConsentRevokedError("live elder consent is REVOKED")
+        if self.consent_store is not None:
+            consent_status = str(await self.consent_store.status(patient_id)).upper()
+            blocked = consent_status in {"REVOKED", "PROFILING_OPT_OUT"}
+            if blocked and severity in {"P1", "P2"}:
+                # P1/P2 always continue; the override is recorded for audit only.
+                self.audit.append(
+                    {
+                        "action": "CONSENT_OVERRIDE_EMERGENCY_CONTINUED",
+                        "incident_id": str(payload.get("incident_id", "")),
+                        "patient_id": patient_id,
+                        "consent_status": consent_status,
+                        "severity": severity,
+                    }
+                )
+            elif blocked:
+                raise ConsentRevokedError(f"live elder consent is {consent_status}")
 
     def issue_actuation_token(
         self,

@@ -47,8 +47,8 @@ return 0
 """
 
 
-def _now_iso() -> str:
-    return datetime.now(UTC).isoformat()
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
 
 
 class StaleSequenceError(RuntimeError):
@@ -162,7 +162,7 @@ class IncidentStore:
                 policy_hash,
                 offline_dispatched,
                 cloud_dispatched,
-                _now_iso(),
+                _now_utc(),
             )
 
     async def mark_acked(self, incident_id: str, channel: str, responder_tier: str) -> None:
@@ -177,7 +177,7 @@ class IncidentStore:
                 """,
                 incident_id,
                 f"ACK_{channel}",
-                _now_iso(),
+                _now_utc(),
             )
 
     async def set_escalated(self, incident_id: str) -> None:
@@ -258,12 +258,22 @@ class FastTrackDispatcher:
         incident_id = str(payload.get("incident_id", ""))
         event_id = str(payload.get("event_id", ""))
         tenant = str(payload.get("tenant", ""))
+        gateway_id = str(
+            payload.get("gateway_id")
+            or payload.get("gateway")
+            or headers.get("x-device-id")
+            or payload.get("device_id")
+            or ""
+        )
         device_id = str(payload.get("device_id") or headers.get("x-device-id", ""))
         patient_id = str(payload.get("patient_id") or device_id)
         signature = headers.get("x-signature-ecdsa-p256", "")
 
-        if not device_id or not signature or not incident_id or not event_id:
-            return DispatchResult(401, {"error": "missing device identity, signature, or id"})
+        missing = not (gateway_id and device_id and signature and incident_id and event_id)
+        if missing:
+            return DispatchResult(
+                401, {"error": "missing gateway/device identity, signature, or id"}
+            )
 
         supplied_hash = payload.get("policy_hash") or headers.get("x-policy-hash")
         if supplied_hash != self.policy_hash:
@@ -272,7 +282,9 @@ class FastTrackDispatcher:
             )
             return DispatchResult(403, {"error": "policy hash mismatch"})
 
-        public_key_pem = await self.device_registry.public_key(device_id)
+        public_key_pem = await self.device_registry.public_key(gateway_id)
+        if public_key_pem is None:
+            public_key_pem = await self.device_registry.public_key(device_id)
         if public_key_pem is None or not verify_detached(payload, signature, public_key_pem):
             self.cloud_gate.audit_rejection(
                 {"action": "REJECT_SIGNATURE_INVALID", "incident_id": incident_id}
@@ -288,18 +300,23 @@ class FastTrackDispatcher:
             if skew > TIMESTAMP_SKEW_ALLOWED_S:
                 return DispatchResult(400, {"error": "device timestamp skew too large"})
 
+        if await self.redis.get(f"incident:dedup:{incident_id}") is not None:
+            return DispatchResult(
+                202,
+                {"cloud_dial_suppressed": True, "duplicate": True, "incident_id": incident_id},
+            )
+
         try:
             await self._enforce_seq_no(tenant, event_id, payload.get("seq_no"))
         except StaleSequenceError:
             return DispatchResult(409, {"error": "non-monotonic seq_no"})
 
-        if not await self._setnx(f"incident:dedup:{incident_id}", "1"):
-            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
-        dispatched_key = f"incident:dispatched:{tenant}:{event_id}"
-        if not await self._setnx(dispatched_key, "1"):
-            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
-
         if payload.get("offline_dispatched") is True:
+            if not await self._setnx(f"incident:dedup:{incident_id}", "1"):
+                return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
+            dispatched_key = f"incident:dispatched:{tenant}:{event_id}"
+            if not await self._setnx(dispatched_key, "1"):
+                return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
             await self.incident_store.upsert(
                 incident_id=incident_id,
                 event_id=event_id,
@@ -326,6 +343,12 @@ class FastTrackDispatcher:
                 {"action": "REJECT_GATE", "incident_id": incident_id, "reason": str(exc)}
             )
             return DispatchResult(403, {"error": str(exc)})
+
+        if not await self._setnx(f"incident:dedup:{incident_id}", "1"):
+            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
+        dispatched_key = f"incident:dispatched:{tenant}:{event_id}"
+        if not await self._setnx(dispatched_key, "1"):
+            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
 
         severity = str(payload.get("severity", ""))
         token_payload, token_signature = self.cloud_gate.issue_actuation_token(
@@ -424,8 +447,15 @@ def _split_numbers(raw: str) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-def create_app(dispatcher: FastTrackDispatcher | None = None) -> FastAPI:
-    app = FastAPI(title="Arbor Guardian Cloud Fast-Track", version="3.6.0")
+def create_app(
+    dispatcher: FastTrackDispatcher | None = None,
+    lifespan: Any = None,
+) -> FastAPI:
+    app = FastAPI(
+        title="Arbor Guardian Cloud Fast-Track",
+        version="3.6.0",
+        lifespan=lifespan,
+    )
     if dispatcher is not None:
         app.state.dispatcher = dispatcher
 
@@ -516,11 +546,7 @@ def build_runtime() -> FastAPI:
             await pool.close()
             await redis_client.aclose()
 
-    return FastAPI(
-        title="Arbor Guardian Cloud Fast-Track",
-        version="3.6.0",
-        lifespan=lifespan,
-    )
+    return create_app(lifespan=lifespan)
 
 
 def main() -> None:
