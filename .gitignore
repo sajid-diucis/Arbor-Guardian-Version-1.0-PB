@@ -21,3 +21,5 @@ graphify-out/
 
 firmware/esp32s3_bedroom_node/include/secrets.h
 ci_keystore/
+
+firmware/esp32s3_bedroom_node/.pio/

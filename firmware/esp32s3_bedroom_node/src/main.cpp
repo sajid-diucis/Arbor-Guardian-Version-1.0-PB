@@ -71,7 +71,7 @@ bool http_post_canonical(const std::string& body, const std::string& signature_b
     }
     http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Payload-Signature", String(signature_b64.c_str()));
-    const int status = http.POST(reinterpret_cast<const uint8_t*>(body.data()), body.size());
+    const int status = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(body.data())), body.size());
     http.end();
     return status == 202;
 }
@@ -266,19 +266,23 @@ void setup() {
     }
 
     g_identity.init();
+    unsigned char raw_private[32] = {0};
     g_edge_prefs.begin("edge", false);
-    const String stored_private = g_edge_prefs.getString("priv", "");
-    if (!arbor::bedroom_node::edge_identity_ensure(g_identity, stored_private.c_str())) {
+    const size_t stored_len = g_edge_prefs.getBytes("key", raw_private, sizeof(raw_private));
+    if (stored_len != sizeof(raw_private)) {
+        if (!arbor::bedroom_node::edge_identity_generate(raw_private)) {
+            Serial.println("EDGE KEY: GENERATE FAILED");
+        } else {
+            g_edge_prefs.putBytes("key", raw_private, sizeof(raw_private));
+        }
+    }
+    if (!arbor::bedroom_node::edge_identity_ensure(g_identity, raw_private,
+                                                   sizeof(raw_private))) {
         Serial.println("EDGE KEY: FAILED");
     } else {
-        unsigned char private_pem[1024] = {0};
-        if (arbor::bedroom_node::edge_identity_write_private_pem(g_identity, private_pem,
-                                                                 sizeof(private_pem))) {
-            g_edge_prefs.putString("priv", reinterpret_cast<const char*>(private_pem));
-        }
-        unsigned char public_pem[1024] = {0};
-        if (arbor::bedroom_node::edge_identity_write_public_pem(g_identity, public_pem,
-                                                                sizeof(public_pem))) {
+        unsigned char public_pem[256] = {0};
+        if (arbor::bedroom_node::edge_identity_public_pem(g_identity, public_pem,
+                                                          sizeof(public_pem))) {
             Serial.println("EDGE PUBLIC KEY:");
             Serial.println(reinterpret_cast<const char*>(public_pem));
         }
