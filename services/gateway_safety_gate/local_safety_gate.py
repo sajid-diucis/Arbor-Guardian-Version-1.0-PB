@@ -115,6 +115,14 @@ class LocalSafetyGate:
             await self._publish_wav(tenant, device_id, WAV_CHECK_ID, WAV_CHECK_TRANSCRIPT)
             return HandleResult(incident_id=incident_id, event_id=event_id, wav_published=True)
 
+        if code == "MORNING_UP_QUIET" and severity == "P4":
+            sent = self.gsm.send_quiet_family_sms(incident_id)
+            return HandleResult(
+                incident_id=incident_id,
+                event_id=event_id,
+                gsm_triggered=sent,
+            )
+
         if severity not in ("P1", "P2"):
             return HandleResult(incident_id=incident_id, event_id=event_id)
 

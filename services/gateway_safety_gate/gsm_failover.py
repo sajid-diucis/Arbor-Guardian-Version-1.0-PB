@@ -8,6 +8,7 @@ BANGLA_EMERGENCY_SMS = (
     "Arbor Guardian জরুরি অ্যালার্ট: সাহায্য প্রয়োজন, 999 এ কল করুন। "
     "নিশ্চিত করতে 1 লিখে রিপ্লাই দিন"
 )
+BANGLA_QUIET_SMS = "Arbor Guardian: মা সকালে বিছানা ছেড়েছেন, সাড়া দেননি। একবার খোঁজ নিন।"
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,7 @@ class GSMFailoverService:
     sms_text: str = BANGLA_EMERGENCY_SMS
     _acked: set[str] = field(default_factory=set)
     _dispatched: dict[str, bool] = field(default_factory=dict)
+    _quiet_sent: dict[str, bool] = field(default_factory=dict)
 
     def dispatch_offline(self, incident_id: str) -> bool:
         """Send offline contacts once per incident; return True when any contact succeeded."""
@@ -109,6 +111,17 @@ class GSMFailoverService:
         sent = sms_ok or calls_ok
         self._dispatched[incident_id] = sent
         return sent
+
+    def send_quiet_family_sms(self, incident_id: str) -> bool:
+        """Send one non-emergency SMS to the family. Never places a voice call."""
+        if self._quiet_sent.get(incident_id, False):
+            return True
+        if not self.tier1_number:
+            return False
+        ok = bool(self.driver.send_sms(self.tier1_number, BANGLA_QUIET_SMS))
+        if ok:
+            self._quiet_sent[incident_id] = True
+        return ok
 
     def _send_alert_sms(self) -> bool:
         ok = False
