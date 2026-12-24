@@ -45,6 +45,26 @@ services:
       timeout: 5s
       retries: 24
 
+  ingestion:
+    build:
+      context: .
+      dockerfile: services/ingestion_adapter/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      INGEST_MODE: PROD_MTLS_MQTT
+      DEVICE_REGISTRY_PATH: /srv/device_registry.json
+      REDIS_URL: redis://redis:6379/0
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+    volumes:
+      - ./device_registry.json:/srv/device_registry.json:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+
   stage1:
     build:
       context: .

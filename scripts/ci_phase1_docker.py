@@ -9,18 +9,28 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import hashlib
 import json
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import aiomqtt
+import httpx
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 DHAKA = ZoneInfo("Asia/Dhaka")
 CLASSIFIED_TOPIC = "v1/+/+/safety/classified"
 TELEMETRY_SUFFIX = "telemetry/canonical"
 ACUTE_SUFFIX = "events/acute"
 MORNING = 8 * 60 + 50  # 06:50
+INGEST_HOST = os.getenv("INGEST_HOST", "127.0.0.1")
+INGEST_PORT = int(os.getenv("INGEST_PORT", "8000"))
+EDGE_PRIV_PEM = os.getenv("EDGE_PRIV_PEM", "")
+EDGE_DEVICE_ID = os.getenv("EDGE_DEVICE_ID", "esp32s3-ci-bed-001")
 
 
 def parse_args() -> argparse.Namespace:
@@ -41,6 +51,7 @@ class Phase1Driver:
         self.port = port
         self.seen: list[dict[str, object]] = []
         self._client: aiomqtt.Client | None = None
+        self._edge_seq = 1
 
     def _ts(self, minute: float) -> int:
         night = datetime(2026, 1, 1, 22, 0, tzinfo=DHAKA)
@@ -66,6 +77,47 @@ class Phase1Driver:
                 patient, TELEMETRY_SUFFIX, {"minute": start + minute, "bed_present": False}
             )
             await asyncio.sleep(0.03)
+
+    def _edge_payload(
+        self, patient: str, minute: float, bed_present: bool | None
+    ) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "device_id": EDGE_DEVICE_ID,
+            "tenant_id": "t",
+            "patient_id": patient,
+            "telemetry_origin": "EDGE_MQTT",
+            "seq_no": self._edge_seq,
+            "bed_present": bed_present,
+            "restlessness_idx": 0.0,
+            "temp_c": 28.0,
+            "humidity_pct": 60.0,
+            "privacy_paused": False,
+            "device_ts": self._ts(minute),
+        }
+        self._edge_seq += 1
+        return payload
+
+    @staticmethod
+    def _canonical(payload: dict[str, object]) -> bytes:
+        return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    def _edge_signature(self, payload: dict[str, object]) -> str:
+        private_pem = Path(EDGE_PRIV_PEM).read_bytes()
+        key = serialization.load_pem_private_key(private_pem, password=None)
+        digest = hashlib.sha256(self._canonical(payload)).digest()
+        return base64.b64encode(key.sign(digest, ec.ECDSA(hashes.SHA256()))).decode("ascii")
+
+    async def _ingest(self, payload: dict[str, object]) -> None:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                f"http://{INGEST_HOST}:{INGEST_PORT}/api/v1/ingest",
+                json=payload,
+                headers={"X-Payload-Signature": self._edge_signature(payload)},
+            )
+        if response.status_code != 202:
+            raise RuntimeError(
+                f"[CASE E] ingestion returned {response.status_code}: {response.text}"
+            )
 
     def _classified(self, patient: str) -> list[dict[str, object]]:
         return [
@@ -123,6 +175,25 @@ class Phase1Driver:
         if "P1" not in severities:
             raise RuntimeError(f"[CASE C] missing P1 in {severities}")
         print("[CASE C] SOS after morning rise stayed P1")
+
+    async def _case_e(self) -> None:
+        patient = "p-e"
+        await self._ingest(self._edge_payload(patient, 0, True))
+        await asyncio.sleep(0.05)
+        await self._ingest(self._edge_payload(patient, 25, True))
+        await asyncio.sleep(0.05)
+        for minute in range(31):
+            await self._ingest(self._edge_payload(patient, 300 + minute, False))
+            await asyncio.sleep(0.03)
+        await asyncio.sleep(0.4)
+        found = self._classified(patient)
+        p1_items = [item for item in found if str(item.get("severity")) == "P1"]
+        if not p1_items:
+            raise RuntimeError(f"[CASE E] missing P1 for {patient}")
+        event_ids = {str(item.get("event_id")) for item in p1_items}
+        if len(event_ids) != 1:
+            raise RuntimeError(f"[CASE E] expected one P1 event_id, got {event_ids}")
+        print("[CASE E] signed HTTP ingest reached Stage 1 and produced one P1")
 
     async def _case_d(self) -> None:
         patient = "p-d"
