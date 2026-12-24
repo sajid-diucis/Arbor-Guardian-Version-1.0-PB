@@ -64,7 +64,7 @@ jobs:
           PY
       - name: Start broker and services with the cloud down
         run: |
-          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate
+          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate care-pathway
       - name: Seed gateway public key
         run: |
           ready=0
@@ -131,6 +131,26 @@ jobs:
           [ "$calls" = "2" ] || { echo "expected calls to stay at 2, got $calls"; exit 1; }
       - name: Online case C
         run: python scripts/ci_phase1_docker.py --cases c
+      - name: Care pathway full run
+        run: python scripts/care_pathway_trace.py
+      - name: Check the care pathway trace and FHIR file
+        run: |
+          test -s reports/care_pathway_trace.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          trace = json.loads(Path("reports/care_pathway_trace.json").read_text(encoding="utf-8"))
+          assert trace["simulated"] is True
+          steps = {s["step"]: s for s in trace["steps"]}
+          assert "intake" in steps and "referral-note" in steps and "outcome" in steps
+          print("care pathway steps:", ", ".join(s["step"] for s in trace["steps"]))
+          PY
+      - name: Upload care pathway trace
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: care-pathway-trace
+          path: reports/care_pathway_trace.json
       - name: Save the stack log
         if: always()
         run: |

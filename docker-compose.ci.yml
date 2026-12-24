@@ -107,7 +107,27 @@ services:
         condition: service_healthy
       mosquitto:
         condition: service_healthy
+  care-pathway:
+    build:
+      context: .
+      dockerfile: services/care_pathway/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      APPROVED_CLINICS: local-test-clinic
+      CLINIC_OUTBOX_DIR: /srv/data/clinics
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - care_pathway_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
 
 volumes:
   safety_gate_data: {}
   cloud_audit_data: {}
+  care_pathway_data: {}

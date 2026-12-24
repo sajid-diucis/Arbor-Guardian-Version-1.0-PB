@@ -242,6 +242,21 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+  care_pathway:
+    build:
+      context: .
+      dockerfile: services/care_pathway/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://arbor:arbor@postgres:5432/arbor
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      APPROVED_CLINICS: ${APPROVED_CLINICS:-local-test-clinic}
+      CLINIC_OUTBOX_DIR: /srv/data/clinics
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      - postgres
+      - mosquitto
 
 volumes:
   pgdata:

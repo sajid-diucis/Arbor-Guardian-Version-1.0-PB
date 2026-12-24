@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS caregiver_roster (
 );
 
 CREATE TABLE IF NOT EXISTS event_ledger (
-    ledger_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ledger_id BIGINT GENERATED ALWAYS AS IDENTITY NOT NULL,
     event_id TEXT NOT NULL,
     tenant_id TEXT NOT NULL,
     patient_id TEXT NOT NULL,
@@ -59,7 +59,25 @@ CREATE TABLE IF NOT EXISTS event_ledger (
     severity TEXT NOT NULL,
     payload JSONB NOT NULL,
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (event_id)
+    UNIQUE (ledger_id, recorded_at),
+    UNIQUE (event_id, recorded_at)
 );
+
+-- One event_id covers a whole episode. Every step of the episode is written
+-- to incident_records, which is a normal table so each contact attempt and
+-- reply has its own row.
+CREATE TABLE IF NOT EXISTS incident_records (
+    record_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    patient_id TEXT NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL,
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS incident_records_event_idx ON incident_records (event_id);
+CREATE INDEX IF NOT EXISTS incident_records_patient_idx ON incident_records (patient_id, occurred_at);
 
 SELECT create_hypertable('event_ledger', 'recorded_at', if_not_exists => TRUE);
