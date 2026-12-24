@@ -58,7 +58,8 @@ class SleepSessionTracker:
         return is_night(now.hour, self.night_start_hour, self.night_end_hour)
 
     def known_bed_present(self, key: str) -> bool | None:
-        return self._sessions.get(key).last_bed_present if key in self._sessions else None
+        session = self._sessions.get(key)
+        return session.last_bed_present if session is not None else None
 
     def _minutes_until_night_end(self, now: datetime) -> float:
         if not self._is_night(now):

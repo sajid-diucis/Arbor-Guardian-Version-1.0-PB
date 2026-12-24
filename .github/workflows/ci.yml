@@ -32,3 +32,4 @@ jobs:
       - run: python ml/medgemma/prepare_public_dataset.py --check-only
       - run: python ml/medgemma/eval_redteam.py --verify
       - run: pytest -q
+      - run: python scripts/demo_alert_path.py --simulated
