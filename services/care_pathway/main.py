@@ -306,7 +306,9 @@ async def send_note(note_id: str) -> JSONResponse:
     clinic_dir.mkdir(parents=True, exist_ok=True)
     out_path = clinic_dir / f"{note_id}.json"
     out_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return JSONResponse({"fhir_path": str(out_path), "clinic": clinic, "note_id": note_id})
+    return JSONResponse(
+        {"fhir_path": str(out_path), "clinic": clinic, "note_id": note_id, "fhir": bundle}
+    )
 
 
 @app.get("/api/v1/reminders/due")

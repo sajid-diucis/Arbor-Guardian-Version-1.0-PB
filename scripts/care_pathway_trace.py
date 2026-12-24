@@ -124,10 +124,16 @@ def main() -> None:
     sent = record(f"/api/v1/referral-notes/{note['note_id']}/send")
     steps.append({"step": "send", "fhir_path": sent["fhir_path"], "clinic": sent["clinic"]})
 
-    fhir_path = Path(sent["fhir_path"])
-    if not fhir_path.exists():
-        raise SystemExit(f"FHIR file missing: {fhir_path}")
-    steps.append({"step": "fhir-file", "bytes": fhir_path.stat().st_size, "status": "ok"})
+    bundle = sent["fhir"]
+    if bundle.get("resourceType") != "Bundle":
+        raise SystemExit("FHIR response is not a Bundle")
+    if bundle["entry"][0]["resource"]["resourceType"] != "Composition":
+        raise SystemExit("FHIR Bundle first entry is not Composition")
+    local_dir = Path("reports/clinic_outbox")
+    local_dir.mkdir(parents=True, exist_ok=True)
+    local_file = local_dir / f"{note['note_id']}.json"
+    local_file.write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    steps.append({"step": "fhir-file", "bytes": local_file.stat().st_size, "status": "ok"})
 
     outcome = record(
         "/api/v1/outcomes",

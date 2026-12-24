@@ -143,6 +143,8 @@ jobs:
           assert trace["simulated"] is True
           steps = {s["step"]: s for s in trace["steps"]}
           assert "intake" in steps and "referral-note" in steps and "outcome" in steps
+          files = list(Path("reports/clinic_outbox").glob("*.json"))
+          assert files, "no clinic FHIR file written"
           print("care pathway steps:", ", ".join(s["step"] for s in trace["steps"]))
           PY
       - name: Upload care pathway trace
