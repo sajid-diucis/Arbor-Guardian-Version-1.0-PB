@@ -163,6 +163,26 @@ class Stage1Worker:
             self.sessions.set_p2_check_answered(key)
         return decision.outcome
 
+    async def _handle_answer_message(
+        self, client: aiomqtt.Client, tenant: str, patient: str, response_intent: str
+    ) -> None:
+        outcome = self.handle_bedside_answer(tenant, patient, response_intent)
+        if outcome != "ESCALATE_P1":
+            return
+        key = self._hub_key(tenant, patient)
+        session = self.sessions.current(key)
+        event_id = session.event_id or self.alert_event_id(tenant, patient, "P2_CHECK_ANSWER")
+        _, device_id = self._parse_state(tenant, patient, {"bed_present": False}, self._now_local())
+        alert = AlertDetail(
+            "P1",
+            "P1_ESCALATION",
+            "bedside check escalated from spoken HELP",
+            self.policy_hash,
+            voice=True,
+            sms=True,
+        )
+        await self._publish_envelope(client, tenant, patient, device_id, alert, event_id=event_id)
+
     def _classify(
         self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
     ) -> AlertDetail | None:
@@ -295,7 +315,8 @@ class Stage1Worker:
                     if topic.endswith("/safety/p2_check_answer"):
                         try:
                             answer = json.loads(raw)
-                            self.handle_bedside_answer(
+                            await self._handle_answer_message(
+                                client,
                                 parts[1],
                                 parts[2],
                                 str(answer.get("response_intent", "NONE")),
