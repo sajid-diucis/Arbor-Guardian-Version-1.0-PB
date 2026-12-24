@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install aiomqtt cryptography
+      - run: pip install aiomqtt cryptography httpx
       - name: Generate gateway key
         run: |
           mkdir -p ci_keystore
