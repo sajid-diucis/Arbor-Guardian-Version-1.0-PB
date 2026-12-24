@@ -95,21 +95,36 @@ class GSMFailoverService:
     tier2_number: str = ""
     authorized_responders: set[str] = field(default_factory=set)
     sms_text: str = BANGLA_EMERGENCY_SMS
+    max_contact_attempts: int = 5
     _acked: set[str] = field(default_factory=set)
-    _dispatched: dict[str, bool] = field(default_factory=dict)
+    _attempts: dict[tuple[str, str], int] = field(default_factory=dict)
+    _contact_ok: dict[tuple[str, str], bool] = field(default_factory=dict)
     _quiet_sent: dict[str, bool] = field(default_factory=dict)
 
     def dispatch_offline(self, incident_id: str) -> bool:
-        """Send offline contacts once per incident; return True when any contact succeeded."""
-        if incident_id in self._dispatched:
-            return self._dispatched[incident_id]
-        if not self.tier1_number:
-            self._dispatched[incident_id] = False
+        """Retry only failed contacts, up to max_contact_attempts each."""
+        ok = False
+        for number in self._contacts():
+            if self._dispatch_contact(incident_id, number):
+                ok = True
+        return ok
+
+    def _contacts(self) -> list[str]:
+        return [number for number in (self.tier1_number, self.tier2_number) if number]
+
+    def _dispatch_contact(self, incident_id: str, number: str) -> bool:
+        key = (incident_id, number)
+        if self._contact_ok.get(key, False):
+            return True
+        attempts = self._attempts.get(key, 0)
+        if attempts >= self.max_contact_attempts:
             return False
-        sms_ok = self._send_alert_sms()
-        calls_ok = self._place_voice_calls()
-        sent = sms_ok or calls_ok
-        self._dispatched[incident_id] = sent
+        self._attempts[key] = attempts + 1
+        sms_ok = bool(self.driver.send_sms(number, self.sms_text))
+        call_ok = bool(self.driver.place_voice_call(number))
+        sent = sms_ok or call_ok
+        if sent:
+            self._contact_ok[key] = True
         return sent
 
     def send_quiet_family_sms(self, incident_id: str) -> bool:
