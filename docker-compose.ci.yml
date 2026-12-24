@@ -2,17 +2,13 @@ name: arbor-ci-alert-path
 
 services:
   postgres:
-    image: timescale/timescaledb-ha:pg16.4-ts2.16.1
+    image: postgres:16-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: arbor
-      PATRONI_SUPERUSER_USERNAME: postgres
-      PATRONI_SUPERUSER_PASSWORD: postgres
-      PATRONI_REPLICATION_USERNAME: replicator
-      PATRONI_REPLICATION_PASSWORD: postgres
     volumes:
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db/init/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d arbor"]
       interval: 5s

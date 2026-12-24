@@ -67,9 +67,20 @@ jobs:
           docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate
       - name: Seed gateway public key
         run: |
-          until docker compose -f docker-compose.ci.yml exec -T postgres pg_isready -U postgres -d arbor >/dev/null 2>&1; do
+          ready=0
+          for _ in {1..90}; do
+            if docker compose -f docker-compose.ci.yml exec -T postgres pg_isready -U postgres -d arbor >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
             sleep 2
           done
+          if [ "$ready" != "1" ]; then
+            docker compose -f docker-compose.ci.yml ps
+            docker compose -f docker-compose.ci.yml logs postgres --no-color | tail -80
+            echo "postgres did not become ready"
+            exit 1
+          fi
           docker compose -f docker-compose.ci.yml exec -T postgres psql -U postgres -d arbor -v ON_ERROR_STOP=1 <<SQL
           INSERT INTO device_registry (device_id, public_key_pem)
           VALUES ('gateway-main', \$gate\$$(cat ci_keystore/gate_ecdsa_pub.pem)\$gate\$)
