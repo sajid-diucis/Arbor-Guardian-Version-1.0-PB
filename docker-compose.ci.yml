@@ -2,7 +2,7 @@ name: arbor-ci-alert-path
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: timescale/timescaledb-ha:pg16.4-ts2.16.1
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
