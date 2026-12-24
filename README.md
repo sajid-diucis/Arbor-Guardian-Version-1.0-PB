@@ -1,3 +1,31 @@
+# Arbor Guardian
+
+Arbor Guardian is a home safety system that watches over a person at home and calls for help in an emergency. It uses a bed sensor, a wristband, and sound to notice falls, long absences from bed, and calls for help, then tells family or caregivers. Emergency alerts run on local rules only and never wait for the cloud or AI.
+
+**Who it is for:** families and caregivers in Bangladesh who look after an older adult or someone who needs help at home.
+
+**Works today in simulation:**
+- Bed exit → gentle Bangla voice check → P1 alert, with one event id through the whole path.
+- Internet failure falls back to the GSM modem, and the alert syncs to the cloud when the internet returns.
+- ECDSA-signed gateway-to-cloud delivery, consent rules, and the quiet "up for the day" family SMS.
+
+**Not yet tested on hardware:**
+- Real ESP32-S3 bed sensor, SIM7600 GSM modem, wristband, microphone, and real phone calls and SMS.
+- Everything above comes from the simulator and CI; it still needs physical bench and field tests.
+
+**Links**
+- Demo: https://arborgurdian.com/demo
+- Documentation: https://arborgurdian.com/docs
+- Latest green CI run on `main`: https://github.com/sajid-diucis/Arbor-Guardian-Version-1.0-PB/actions/runs/51627999556
+
+## Run it yourself
+
+```sh
+pip install -e '.[dev]'
+pytest -q
+python scripts/demo_alert_path.py --simulated
+```
+
 # Arbor Guardian v3.6 — Non-Diagnostic General Wellness & Personal Emergency Response System (PERS)
 
 Years 1–3. Arbor Guardian integrates three edge nodes, a local home/ward safety gate, and a regional
