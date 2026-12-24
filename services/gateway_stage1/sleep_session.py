@@ -3,11 +3,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 DEFAULT_NIGHT_START_HOUR = 21
 DEFAULT_NIGHT_END_HOUR = 7
 DEFAULT_SESSION_MIN_BED_MIN = 20.0
+MORNING_WINDOW_MINUTES = 60.0
 
 
 def is_night(
@@ -23,6 +24,9 @@ class SleepSession:
     bed_exit_at: datetime | None = None
     event_id: str = ""
     p2_check_answered: bool = False
+    last_bed_present: bool | None = None
+    morning_departure: bool = False
+    morning_notified: bool = False
 
 
 class SleepSessionTracker:
@@ -40,21 +44,36 @@ class SleepSessionTracker:
         night_start_hour: int = DEFAULT_NIGHT_START_HOUR,
         night_end_hour: int = DEFAULT_NIGHT_END_HOUR,
         session_min_bed_min: float = DEFAULT_SESSION_MIN_BED_MIN,
-        now_fn: Callable[[], datetime] = datetime.now,
+        morning_window_minutes: float = MORNING_WINDOW_MINUTES,
+        now_fn: Callable[[], datetime] | None = None,
     ) -> None:
         self.night_start_hour = night_start_hour
         self.night_end_hour = night_end_hour
         self.session_min_bed_min = session_min_bed_min
-        self.now_fn = now_fn
+        self.morning_window_minutes = morning_window_minutes
+        self.now_fn = now_fn or (lambda: datetime.now().astimezone())
         self._sessions: dict[str, SleepSession] = {}
 
     def _is_night(self, now: datetime) -> bool:
         return is_night(now.hour, self.night_start_hour, self.night_end_hour)
 
+    def known_bed_present(self, key: str) -> bool | None:
+        return self._sessions.get(key).last_bed_present if key in self._sessions else None
+
+    def _minutes_until_night_end(self, now: datetime) -> float:
+        if not self._is_night(now):
+            return 0.0
+        end_hour = self.night_end_hour
+        end_time = now.replace(hour=end_hour, minute=0, second=0, microsecond=0)
+        if end_time <= now:
+            end_time += timedelta(days=1)
+        return (end_time - now).total_seconds() / 60.0
+
     def observe(self, key: str, bed_present: bool, now: datetime | None = None) -> SleepSession:
         now = now or self.now_fn()
         session = self._sessions.setdefault(key, SleepSession())
         night = self._is_night(now)
+        session.last_bed_present = bed_present
 
         if bed_present:
             if not night:
@@ -63,6 +82,8 @@ class SleepSessionTracker:
                     session.bed_exit_at = None
                     session.event_id = ""
                     session.p2_check_answered = False
+                    session.morning_departure = False
+                    session.morning_notified = False
                 return session
             if session.state == "AWAKE":
                 session.state = "IN_BED"
@@ -80,6 +101,8 @@ class SleepSessionTracker:
                     session.bed_exit_at = None
                     session.event_id = ""
                     session.p2_check_answered = False
+                    session.morning_departure = False
+                    session.morning_notified = False
                 else:
                     session.state = "IN_SESSION"
                 return session
@@ -95,6 +118,10 @@ class SleepSessionTracker:
                 session.bed_exit_at = now
                 session.event_id = uuid.uuid4().hex
                 session.p2_check_answered = False
+                session.morning_departure = (
+                    self._minutes_until_night_end(now) <= self.morning_window_minutes
+                )
+                session.morning_notified = False
                 return session
             if session.state == "ABSENT":
                 return session
@@ -113,20 +140,28 @@ class SleepSessionTracker:
         return self._sessions.setdefault(key, SleepSession())
 
     def set_p2_check_answered(self, key: str) -> None:
-        self._sessions.setdefault(key, SleepSession()).p2_check_answered = True
+        session = self._sessions.setdefault(key, SleepSession())
+        session.p2_check_answered = True
+        session.morning_notified = True
 
-    def close_episode(self, key: str) -> float | None:
+    def mark_morning_notified(self, key: str) -> None:
+        self._sessions.setdefault(key, SleepSession()).morning_notified = True
+
+    def close_episode(self, key: str, now: datetime | None = None) -> float | None:
         """Return the absence duration in minutes when a person returns to bed."""
         session = self._sessions.get(key)
         if session is None or session.state != "ABSENT":
             return None
         if session.bed_exit_at is None:
             return None
-        minutes = (self.now_fn() - session.bed_exit_at).total_seconds() / 60.0
+        now = now or self.now_fn()
+        minutes = (now - session.bed_exit_at).total_seconds() / 60.0
         session.state = "IN_SESSION"
         session.bed_exit_at = None
         session.event_id = ""
         session.p2_check_answered = False
+        session.morning_departure = False
+        session.morning_notified = False
         return max(0.0, minutes)
 
     def reset(self, key: str) -> None:

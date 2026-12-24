@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiomqtt
 
@@ -16,6 +17,7 @@ _SERVICES_ROOT = Path(__file__).resolve().parents[1]
 if str(_SERVICES_ROOT) not in sys.path:
     sys.path.insert(0, str(_SERVICES_ROOT))
 
+from common.bedside_voice import P2CheckVoiceDialog  # noqa: E402
 from common.envelope import SafetyEnvelope  # noqa: E402
 from policy_engine import AlertDetail, GatewayState, PolicyEngine  # noqa: E402
 from sleep_session import SleepSessionTracker  # noqa: E402
@@ -23,6 +25,7 @@ from sleep_session import SleepSessionTracker  # noqa: E402
 TOPIC_TELEMETRY = "v1/+/+/telemetry/canonical"
 TOPIC_ACUTE = "v1/+/+/events/acute"
 TOPIC_LWT = "v1/+/+/lwt"
+TOPIC_P2_CHECK_ANSWER = "v1/+/+/safety/p2_check_answer"
 TICK_INTERVAL_S = 15.0
 
 
@@ -37,9 +40,11 @@ class Stage1Worker:
         missed_limit: int = 3,
         session_tracker: SleepSessionTracker | None = None,
         gateway_id: str | None = None,
+        default_timezone: str = "Asia/Dhaka",
     ) -> None:
         self.policy_hash = policy_hash or os.getenv("SAFETY_POLICY_HASH") or "sha256:dev"
         self.gateway_id = gateway_id or os.getenv("GATEWAY_ID") or "gateway-main"
+        self.default_timezone = default_timezone or os.getenv("PERSON_TIMEZONE", "Asia/Dhaka")
         self.engine = PolicyEngine(self.policy_hash)
         self.hb_interval_s = hb_interval_s
         self.missed_limit = missed_limit
@@ -93,12 +98,17 @@ class Stage1Worker:
         data = payload.get("data", payload)
         key = self._hub_key(tenant, patient)
         now = now or self._now_local()
-        bed_present = bool(data.get("bed_present", False))
+        raw_bed = data.get("bed_present")
+        if isinstance(raw_bed, bool):
+            bed_present = raw_bed
+        else:
+            known = self.sessions.known_bed_present(key)
+            bed_present = known if known is not None else False
         prior = self.sessions.current(key)
         if prior.state == "ABSENT" and bed_present:
-            minutes_absent = self.sessions.close_episode(key)
+            minutes_absent = self.sessions.close_episode(key, now)
             if minutes_absent:
-                self.engine.update_t_i95(minutes_absent)
+                self.engine.update_t_i95(minutes_absent, key)
             self.engine.reset_episode(key)
 
         self.sessions.observe(key, bed_present, now)
@@ -131,20 +141,57 @@ class Stage1Worker:
         )
         return state, device_id
 
-    @staticmethod
-    def _now_local() -> datetime:
-        return datetime.now().astimezone()
+    def _now_local(self) -> datetime:
+        return datetime.now(ZoneInfo(self.default_timezone))
 
     def on_telemetry(
         self, tenant: str, patient: str, payload: dict[str, Any]
     ) -> AlertDetail | None:
         return self._classify(tenant, patient, payload, self._now_local())
 
+    def handle_bedside_answer(
+        self, tenant: str, patient: str, response_intent: str, now_s: float | None = None
+    ) -> str:
+        key = self._hub_key(tenant, patient)
+        now_s = float(now_s or time.time())
+        dialog = P2CheckVoiceDialog()
+        prompt = dialog.start(key, now_s)
+        decision = dialog.evaluate(prompt, now_s + 0.001, response_intent)
+        if decision.outcome == "P2_CHECK_RESOLVED":
+            self.sessions.set_p2_check_answered(key)
+        return decision.outcome
+
     def _classify(
         self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
     ) -> AlertDetail | None:
         state, _device_id = self._parse_state(tenant, patient, payload, now)
-        return self.engine.classify(state)
+        alert = self.engine.classify(state)
+        if alert is None:
+            return None
+        session = self.sessions.current(self._hub_key(tenant, patient))
+        if session.state == "ABSENT" and session.morning_departure:
+            if alert.severity == "P1":
+                if session.morning_notified:
+                    return None
+                self.sessions.mark_morning_notified(self._hub_key(tenant, patient))
+                return AlertDetail(
+                    "P4",
+                    "MORNING_UP_QUIET",
+                    "morning rise was not acknowledged; family notified quietly",
+                    self.policy_hash,
+                    voice=False,
+                    sms=True,
+                )
+            if alert.code == "P2_CHECK":
+                return AlertDetail(
+                    "P2",
+                    "P2_CHECK",
+                    "morning rise check: are you up for the day?",
+                    self.policy_hash,
+                    voice=False,
+                    sms=False,
+                )
+        return alert
 
     def alert_event_id(self, tenant: str, patient: str) -> str:
         session = self.sessions.current(self._hub_key(tenant, patient))
@@ -204,7 +251,7 @@ class Stage1Worker:
     async def run(self) -> None:
         host = os.getenv("MQTT_HOST", "localhost")
         port = int(os.getenv("MQTT_PORT", "1883"))
-        topics = [TOPIC_TELEMETRY, TOPIC_ACUTE, TOPIC_LWT]
+        topics = [TOPIC_TELEMETRY, TOPIC_ACUTE, TOPIC_LWT, TOPIC_P2_CHECK_ANSWER]
         async with aiomqtt.Client(hostname=host, port=port) as client:
             for topic in topics:
                 await client.subscribe(topic)
@@ -215,6 +262,17 @@ class Stage1Worker:
                     topic = str(message.topic)
                     raw = message.payload.decode("utf-8", errors="replace")
                     parts = topic.split("/")
+                    if topic.endswith("/safety/p2_check_answer"):
+                        try:
+                            answer = json.loads(raw)
+                            self.handle_bedside_answer(
+                                parts[1],
+                                parts[2],
+                                str(answer.get("response_intent", "NONE")),
+                            )
+                        except json.JSONDecodeError:
+                            pass
+                        continue
                     if len(parts) >= 2:
                         await self._dispatch(client, parts[1], parts[2], raw)
                     if topic.startswith("v1/") and topic.endswith("/telemetry/canonical"):

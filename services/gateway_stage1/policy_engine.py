@@ -69,26 +69,27 @@ class PolicyEngine:
 
     def __init__(self, policy_hash: str) -> None:
         self.policy_hash = policy_hash
-        self._t_i95_history: list[float] = []
+        self._t_i95_history: dict[str, list[float]] = {}
         self._p2_check_issued: set[str] = set()
         self._heat_high_last: dict[str, datetime] = {}
         self._heat_digest_last: dict[str, Any] = {}
 
-    def update_t_i95(self, duration_min: float) -> None:
-        self._t_i95_history.append(float(duration_min))
+    def update_t_i95(self, duration_min: float, device_id: str = "default") -> None:
+        self._t_i95_history.setdefault(str(device_id), []).append(float(duration_min))
 
     def reset_episode(self, device_id: str) -> None:
         """Clear per-episode P2_CHECK state so the next night can check again."""
         self._p2_check_issued.discard(str(device_id))
 
-    def rolling_t_i95(self) -> float:
-        if len(self._t_i95_history) < 3:
+    def rolling_t_i95(self, device_id: str = "default") -> float:
+        history = self._t_i95_history.get(str(device_id), [])
+        if len(history) < 3:
             return 15.0
-        return float(np.percentile(self._t_i95_history, 95))
+        return float(np.percentile(history, 95))
 
     def classify(self, state: GatewayState, now: datetime | None = None) -> AlertDetail | None:
         current = now or datetime.now(UTC)
-        t_i95 = state.t_i95_min if state.t_i95_min > 0.0 else self.rolling_t_i95()
+        t_i95 = state.t_i95_min if state.t_i95_min > 0.0 else self.rolling_t_i95(state.device_id)
         alerts: list[AlertDetail] = []
 
         p2_check = self._p2_check(state, t_i95)
