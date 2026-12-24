@@ -5,7 +5,7 @@
 namespace arbor {
 namespace bedroom_node {
 
-// Verified ESP32-S3 DevKitC-1 pin assignments. Do not deviate; GPIO9 must stay
+// Planned, not yet tested on hardware ESP32-S3 DevKitC-1 pin assignments. Do not deviate; GPIO9 must stay
 // the privacy toggle because it is used to gate all routine telemetry.
 constexpr int PIN_FSR406_ADC = 5;
 constexpr int PIN_PIEZO_ADC = 4;
