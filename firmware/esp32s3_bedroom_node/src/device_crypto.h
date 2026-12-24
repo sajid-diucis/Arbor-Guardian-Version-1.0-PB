@@ -5,7 +5,7 @@
 #include <mbedtls/md.h>
 #include <mbedtls/pk.h>
 
-#include <esp_random.h>
+extern "C" uint32_t esp_random(void);
 
 #include <cstddef>
 #include <cstring>
@@ -17,7 +17,16 @@ namespace bedroom_node {
 // ESP32-S3 hardware RNG as the mbedTLS f_rng callback. No software DRBG state
 // is kept, which keeps the key path short and avoids entropy-pool edge cases.
 inline int edge_rng(void*, unsigned char* output, size_t length) {
-    esp_fill_random(output, length);
+    while (length >= sizeof(uint32_t)) {
+        uint32_t word = esp_random();
+        std::memcpy(output, &word, sizeof(word));
+        output += sizeof(word);
+        length -= sizeof(word);
+    }
+    if (length != 0) {
+        uint32_t word = esp_random();
+        std::memcpy(output, &word, length);
+    }
     return 0;
 }
 
