@@ -258,12 +258,22 @@ class FastTrackDispatcher:
         incident_id = str(payload.get("incident_id", ""))
         event_id = str(payload.get("event_id", ""))
         tenant = str(payload.get("tenant", ""))
+        gateway_id = str(
+            payload.get("gateway_id")
+            or payload.get("gateway")
+            or headers.get("x-device-id")
+            or payload.get("device_id")
+            or ""
+        )
         device_id = str(payload.get("device_id") or headers.get("x-device-id", ""))
         patient_id = str(payload.get("patient_id") or device_id)
         signature = headers.get("x-signature-ecdsa-p256", "")
 
-        if not device_id or not signature or not incident_id or not event_id:
-            return DispatchResult(401, {"error": "missing device identity, signature, or id"})
+        missing = not (gateway_id and device_id and signature and incident_id and event_id)
+        if missing:
+            return DispatchResult(
+                401, {"error": "missing gateway/device identity, signature, or id"}
+            )
 
         supplied_hash = payload.get("policy_hash") or headers.get("x-policy-hash")
         if supplied_hash != self.policy_hash:
@@ -272,7 +282,9 @@ class FastTrackDispatcher:
             )
             return DispatchResult(403, {"error": "policy hash mismatch"})
 
-        public_key_pem = await self.device_registry.public_key(device_id)
+        public_key_pem = await self.device_registry.public_key(gateway_id)
+        if public_key_pem is None:
+            public_key_pem = await self.device_registry.public_key(device_id)
         if public_key_pem is None or not verify_detached(payload, signature, public_key_pem):
             self.cloud_gate.audit_rejection(
                 {"action": "REJECT_SIGNATURE_INVALID", "incident_id": incident_id}
@@ -287,6 +299,12 @@ class FastTrackDispatcher:
                 return DispatchResult(400, {"error": "device_ts malformed"})
             if skew > TIMESTAMP_SKEW_ALLOWED_S:
                 return DispatchResult(400, {"error": "device timestamp skew too large"})
+
+        if await self.redis.get(f"incident:dedup:{incident_id}") is not None:
+            return DispatchResult(
+                202,
+                {"cloud_dial_suppressed": True, "duplicate": True, "incident_id": incident_id},
+            )
 
         try:
             await self._enforce_seq_no(tenant, event_id, payload.get("seq_no"))
