@@ -47,8 +47,8 @@ return 0
 """
 
 
-def _now_iso() -> str:
-    return datetime.now(UTC).isoformat()
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
 
 
 class StaleSequenceError(RuntimeError):
@@ -162,7 +162,7 @@ class IncidentStore:
                 policy_hash,
                 offline_dispatched,
                 cloud_dispatched,
-                _now_iso(),
+                _now_utc(),
             )
 
     async def mark_acked(self, incident_id: str, channel: str, responder_tier: str) -> None:
@@ -177,7 +177,7 @@ class IncidentStore:
                 """,
                 incident_id,
                 f"ACK_{channel}",
-                _now_iso(),
+                _now_utc(),
             )
 
     async def set_escalated(self, incident_id: str) -> None:
