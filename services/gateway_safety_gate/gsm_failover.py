@@ -37,10 +37,12 @@ class MockGSMDriver:
 
     def send_sms(self, number: str, text: str) -> bool:
         self.sent_sms.append((number, text))
+        print(f"MOCK_GSM_SMS {number}", flush=True)
         return True
 
     def place_voice_call(self, number: str) -> bool:
         self.calls.append(number)
+        print(f"MOCK_GSM_CALL {number}", flush=True)
         return True
 
     def poll_inbound_sms(self) -> list[InboundSMS]:

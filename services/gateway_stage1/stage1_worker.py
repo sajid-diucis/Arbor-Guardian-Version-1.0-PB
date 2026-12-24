@@ -56,6 +56,9 @@ class Stage1Worker:
         self._acute_episodes: dict[str, tuple[str, float]] = {}
         self._acute_group_window_s = 30.0
         self.sessions: SleepSessionTracker = session_tracker or SleepSessionTracker()
+        self._test_clock_from_payload = os.getenv("STAGE1_TEST_CLOCK_FROM_PAYLOAD", "") == "1"
+        if self._test_clock_from_payload and os.getenv("SAFETY_ENV", "") == "production":
+            raise RuntimeError("STAGE1_TEST_CLOCK_FROM_PAYLOAD is forbidden in production")
 
     def _hub_key(self, tenant: str, patient: str) -> str:
         return f"{tenant}/{patient}"
@@ -147,6 +150,14 @@ class Stage1Worker:
 
     def _now_local(self) -> datetime:
         return datetime.now(ZoneInfo(self.default_timezone))
+
+    def _payload_now(self, payload: dict[str, Any]) -> datetime | None:
+        if not self._test_clock_from_payload:
+            return None
+        raw_ts = payload.get("device_ts")
+        if raw_ts is None:
+            return None
+        return datetime.fromtimestamp(float(raw_ts), tz=ZoneInfo(self.default_timezone))
 
     def on_telemetry(
         self, tenant: str, patient: str, payload: dict[str, Any]
@@ -386,7 +397,9 @@ class Stage1Worker:
             payload = json.loads(raw)
         except json.JSONDecodeError:
             return
-        alert, device_id = self._decide(tenant, patient, payload, self._now_local())
+        alert, device_id = self._decide(
+            tenant, patient, payload, self._payload_now(payload) or self._now_local()
+        )
         if alert is not None:
             await self._publish_envelope(client, tenant, patient, device_id, alert)
 

@@ -214,6 +214,7 @@ class LocalSafetyGate:
             device_id = str(incident.get("device_id", ""))
             if await self._post_fast_track(device_id, incident, signature):
                 self.outbox.mark_synced(row["incident_id"])
+                log.info("wan recovery synced incident %s", row["incident_id"])
                 synced += 1
         return synced
 
