@@ -447,8 +447,15 @@ def _split_numbers(raw: str) -> list[str]:
     return [item.strip() for item in raw.split(",") if item.strip()]
 
 
-def create_app(dispatcher: FastTrackDispatcher | None = None) -> FastAPI:
-    app = FastAPI(title="Arbor Guardian Cloud Fast-Track", version="3.6.0")
+def create_app(
+    dispatcher: FastTrackDispatcher | None = None,
+    lifespan: Any = None,
+) -> FastAPI:
+    app = FastAPI(
+        title="Arbor Guardian Cloud Fast-Track",
+        version="3.6.0",
+        lifespan=lifespan,
+    )
     if dispatcher is not None:
         app.state.dispatcher = dispatcher
 
@@ -539,11 +546,7 @@ def build_runtime() -> FastAPI:
             await pool.close()
             await redis_client.aclose()
 
-    return FastAPI(
-        title="Arbor Guardian Cloud Fast-Track",
-        version="3.6.0",
-        lifespan=lifespan,
-    )
+    return create_app(lifespan=lifespan)
 
 
 def main() -> None:
