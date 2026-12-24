@@ -230,7 +230,7 @@ class CarePathwayStore:
         *,
         event_id: str,
         patient_id: str,
-        occurred_at: str,
+        occurred_at: Any,
         source: str,
         kind: str,
         payload: dict[str, Any],

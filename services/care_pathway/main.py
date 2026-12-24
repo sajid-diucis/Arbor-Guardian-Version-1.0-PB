@@ -54,8 +54,22 @@ def get_store() -> CarePathwayStore:
     return store
 
 
-def _utc_now() -> str:
-    return datetime.now(UTC).isoformat()
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _coerce_ts(value: object) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(float(value), tz=UTC)
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+        except ValueError:
+            return datetime.now(UTC)
+    return datetime.now(UTC)
 
 
 async def record_telemetry_message(
@@ -107,7 +121,7 @@ async def record_classified_message(
     await store_.record_event(
         event_id=str(event_id),
         patient_id=str(patient_id),
-        occurred_at=payload.get("device_ts") or _utc_now(),
+        occurred_at=_coerce_ts(payload.get("device_ts")),
         source=str(payload.get("source", source)),
         kind=kind,
         payload={"severity": payload.get("severity", "P4"), **payload},
@@ -341,7 +355,7 @@ async def internal_event(request: Request) -> JSONResponse:
     record = await get_store().record_event(
         event_id=str(body["event_id"]),
         patient_id=str(body["patient_id"]),
-        occurred_at=str(body.get("occurred_at", _utc_now())),
+        occurred_at=_coerce_ts(body.get("occurred_at")),
         source=str(body.get("source", "manual")),
         kind=str(body.get("kind", "event")),
         payload=body.get("payload", {}),
