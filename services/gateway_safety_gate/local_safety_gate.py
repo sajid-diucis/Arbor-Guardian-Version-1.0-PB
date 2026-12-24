@@ -302,4 +302,13 @@ def build_gate() -> LocalSafetyGate:
         gsm=gsm,
         policy_hash=os.getenv("SAFETY_POLICY_HASH", "sha256:dev"),
         cloud_fast_track_url=os.getenv("CLOUD_FAST_TRACK_URL", "http://localhost:8080"),
+        wan_timeout_s=float(os.getenv("WAN_TIMEOUT_S", "2.0")),
     )
+
+
+async def main() -> None:
+    await build_gate().run()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
