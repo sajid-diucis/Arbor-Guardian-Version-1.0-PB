@@ -27,6 +27,8 @@ class SleepSession:
     last_bed_present: bool | None = None
     morning_departure: bool = False
     morning_notified: bool = False
+    p2_recheck_at: datetime | None = None
+    second_check_at: datetime | None = None
 
 
 class SleepSessionTracker:
@@ -85,6 +87,8 @@ class SleepSessionTracker:
                     session.p2_check_answered = False
                     session.morning_departure = False
                     session.morning_notified = False
+                    session.p2_recheck_at = None
+                    session.second_check_at = None
                 return session
             if session.state == "AWAKE":
                 session.state = "IN_BED"
@@ -104,6 +108,8 @@ class SleepSessionTracker:
                     session.p2_check_answered = False
                     session.morning_departure = False
                     session.morning_notified = False
+                    session.p2_recheck_at = None
+                    session.second_check_at = None
                 else:
                     session.state = "IN_SESSION"
                 return session
@@ -123,6 +129,8 @@ class SleepSessionTracker:
                     self._minutes_until_night_end(now) <= self.morning_window_minutes
                 )
                 session.morning_notified = False
+                session.p2_recheck_at = None
+                session.second_check_at = None
                 return session
             if session.state == "ABSENT":
                 return session
@@ -145,6 +153,23 @@ class SleepSessionTracker:
         session.p2_check_answered = True
         session.morning_notified = True
 
+    def plan_p2_recheck(self, key: str, at: datetime) -> None:
+        session = self._sessions.setdefault(key, SleepSession())
+        session.p2_check_answered = True
+        session.morning_notified = True
+        session.p2_recheck_at = at
+        session.second_check_at = None
+
+    def begin_p2_recheck(self, key: str, at: datetime) -> None:
+        session = self._sessions.setdefault(key, SleepSession())
+        session.p2_recheck_at = None
+        session.second_check_at = at
+
+    def clear_p2_recheck(self, key: str) -> None:
+        session = self._sessions.setdefault(key, SleepSession())
+        session.p2_recheck_at = None
+        session.second_check_at = None
+
     def mark_morning_notified(self, key: str) -> None:
         self._sessions.setdefault(key, SleepSession()).morning_notified = True
 
@@ -163,6 +188,8 @@ class SleepSessionTracker:
         session.p2_check_answered = False
         session.morning_departure = False
         session.morning_notified = False
+        session.p2_recheck_at = None
+        session.second_check_at = None
         return max(0.0, minutes)
 
     def reset(self, key: str) -> None:

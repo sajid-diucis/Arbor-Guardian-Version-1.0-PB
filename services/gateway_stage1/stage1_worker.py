@@ -6,7 +6,7 @@ import os
 import sys
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -27,6 +27,8 @@ TOPIC_ACUTE = "v1/+/+/events/acute"
 TOPIC_LWT = "v1/+/+/lwt"
 TOPIC_P2_CHECK_ANSWER = "v1/+/+/safety/p2_check_answer"
 TICK_INTERVAL_S = 15.0
+P2_RECHECK_AFTER_MIN = 20.0
+P2_RECHECK_ESCALATE_AFTER_MIN = 10.0
 
 
 class Stage1Worker:
@@ -160,7 +162,12 @@ class Stage1Worker:
         prompt = dialog.start(key, now_s)
         decision = dialog.evaluate(prompt, now_s + 0.001, response_intent)
         if decision.outcome == "P2_CHECK_RESOLVED":
+            session = self.sessions.current(key)
             self.sessions.set_p2_check_answered(key)
+            if session.state == "ABSENT" and not session.morning_departure:
+                self.sessions.plan_p2_recheck(
+                    key, self._now_local() + timedelta(minutes=P2_RECHECK_AFTER_MIN)
+                )
         return decision.outcome
 
     async def _handle_answer_message(
@@ -191,9 +198,41 @@ class Stage1Worker:
     def _decide(
         self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
     ) -> tuple[AlertDetail | None, str]:
-        state, device_id = self._parse_state(tenant, patient, payload, now)
-        alert = self.engine.classify(state)
-        return self._apply_morning_rule(tenant, patient, state, alert), device_id
+        effective_now = now or self._now_local()
+        state, device_id = self._parse_state(tenant, patient, payload, effective_now)
+        key = self._hub_key(tenant, patient)
+        session = self.sessions.current(key)
+        generic = self.engine.classify(state, effective_now)
+        if session.state == "ABSENT" and not session.morning_departure:
+            if session.p2_recheck_at is not None and effective_now >= session.p2_recheck_at:
+                self.sessions.begin_p2_recheck(key, effective_now)
+                if self.engine.has_acute_signal(state):
+                    return generic, device_id
+                return AlertDetail(
+                    "P2",
+                    "P2_CHECK",
+                    "re-check after the bedside check was answered",
+                    self.policy_hash,
+                    voice=False,
+                    sms=False,
+                ), device_id
+            if session.second_check_at is not None:
+                if self.engine.has_acute_signal(state):
+                    return generic, device_id
+                if effective_now >= session.second_check_at + timedelta(
+                    minutes=P2_RECHECK_ESCALATE_AFTER_MIN
+                ):
+                    self.sessions.clear_p2_recheck(key)
+                    return AlertDetail(
+                        "P1",
+                        "P1_ESCALATION",
+                        "no answer after the second bedside check",
+                        self.policy_hash,
+                        voice=True,
+                        sms=True,
+                    ), device_id
+                return None, device_id
+        return self._apply_morning_rule(tenant, patient, state, generic), device_id
 
     def _apply_morning_rule(
         self,
