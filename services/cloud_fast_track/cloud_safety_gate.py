@@ -313,8 +313,22 @@ class CloudSafetyGate:
         if deterministic_only and payload.get("provenance") != PROVENANCE_DETERMINISTIC_EDGE_GATE:
             raise ProvenanceError("P1/P2 dispatch requires DETERMINISTIC_EDGE_GATE provenance")
         patient_id = str(payload.get("patient_id") or payload.get("device_id") or "")
-        if self.consent_store is not None and await self.consent_store.is_revoked(patient_id):
-            raise ConsentRevokedError("live elder consent is REVOKED")
+        if self.consent_store is not None:
+            consent_status = str(await self.consent_store.status(patient_id)).upper()
+            blocked = consent_status in {"REVOKED", "PROFILING_OPT_OUT"}
+            if blocked and severity in {"P1", "P2"}:
+                # P1/P2 always continue; the override is recorded for audit only.
+                self.audit.append(
+                    {
+                        "action": "CONSENT_OVERRIDE_EMERGENCY_CONTINUED",
+                        "incident_id": str(payload.get("incident_id", "")),
+                        "patient_id": patient_id,
+                        "consent_status": consent_status,
+                        "severity": severity,
+                    }
+                )
+            elif blocked:
+                raise ConsentRevokedError(f"live elder consent is {consent_status}")
 
     def issue_actuation_token(
         self,

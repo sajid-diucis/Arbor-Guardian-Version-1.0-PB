@@ -293,13 +293,12 @@ class FastTrackDispatcher:
         except StaleSequenceError:
             return DispatchResult(409, {"error": "non-monotonic seq_no"})
 
-        if not await self._setnx(f"incident:dedup:{incident_id}", "1"):
-            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
-        dispatched_key = f"incident:dispatched:{tenant}:{event_id}"
-        if not await self._setnx(dispatched_key, "1"):
-            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
-
         if payload.get("offline_dispatched") is True:
+            if not await self._setnx(f"incident:dedup:{incident_id}", "1"):
+                return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
+            dispatched_key = f"incident:dispatched:{tenant}:{event_id}"
+            if not await self._setnx(dispatched_key, "1"):
+                return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
             await self.incident_store.upsert(
                 incident_id=incident_id,
                 event_id=event_id,
@@ -326,6 +325,12 @@ class FastTrackDispatcher:
                 {"action": "REJECT_GATE", "incident_id": incident_id, "reason": str(exc)}
             )
             return DispatchResult(403, {"error": str(exc)})
+
+        if not await self._setnx(f"incident:dedup:{incident_id}", "1"):
+            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
+        dispatched_key = f"incident:dispatched:{tenant}:{event_id}"
+        if not await self._setnx(dispatched_key, "1"):
+            return DispatchResult(202, {"cloud_dial_suppressed": True, "duplicate": True})
 
         severity = str(payload.get("severity", ""))
         token_payload, token_signature = self.cloud_gate.issue_actuation_token(

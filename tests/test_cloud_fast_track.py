@@ -259,3 +259,23 @@ async def test_missing_ack_escalates_alternate_tier1_and_tier3(tmp_path) -> None
         for event in new_events
     )
     assert harness.store.escalated == [incident_id]
+
+
+@pytest.mark.asyncio
+async def test_rejected_alert_can_be_corrected_and_dispatch_succeeds(tmp_path) -> None:
+    harness = make_harness(tmp_path, fanout_defer=False)
+    event_id = "evt-correct-me"
+    incident_id = "inc-correct-me"
+    bad = base_payload(event_id=event_id, incident_id=incident_id, provenance="")
+    first = await harness.dispatcher.fast_track(bad, signed_headers(harness, bad))
+    assert first.status_code == 403
+
+    correct = base_payload(
+        event_id=event_id,
+        incident_id=incident_id,
+        provenance="DETERMINISTIC_EDGE_GATE",
+    )
+    second = await harness.dispatcher.fast_track(correct, signed_headers(harness, correct))
+    assert second.status_code == 202
+    assert second.body["cloud_dispatched"] is True
+    assert harness.store.upserted[-1]["cloud_dispatched"] is True

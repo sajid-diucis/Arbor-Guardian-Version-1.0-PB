@@ -77,6 +77,10 @@ class PolicyEngine:
     def update_t_i95(self, duration_min: float) -> None:
         self._t_i95_history.append(float(duration_min))
 
+    def reset_episode(self, device_id: str) -> None:
+        """Clear per-episode P2_CHECK state so the next night can check again."""
+        self._p2_check_issued.discard(str(device_id))
+
     def rolling_t_i95(self) -> float:
         if len(self._t_i95_history) < 3:
             return 15.0

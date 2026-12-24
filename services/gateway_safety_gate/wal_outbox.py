@@ -80,6 +80,42 @@ class WalOutbox:
         ).fetchone()
         return dict(row) if row else None
 
+    def insert_or_update(
+        self,
+        *,
+        incident_id: str,
+        event_id: str,
+        severity: str,
+        policy_hash: str,
+        payload_json: str,
+        ecdsa_sig_b64: str,
+    ) -> None:
+        """Insert a new episode, or refresh severity for a retry of the same event_id."""
+        self.conn.execute(
+            """
+            INSERT INTO gateway_outbox
+                (incident_id, event_id, severity, policy_hash, payload_json,
+                 ecdsa_sig_b64, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(incident_id) DO UPDATE SET
+                event_id = excluded.event_id,
+                severity = excluded.severity,
+                policy_hash = excluded.policy_hash,
+                payload_json = excluded.payload_json,
+                ecdsa_sig_b64 = excluded.ecdsa_sig_b64
+            """,
+            (
+                incident_id,
+                event_id,
+                severity,
+                policy_hash,
+                payload_json,
+                ecdsa_sig_b64,
+                utcnow_iso(),
+            ),
+        )
+        self.conn.commit()
+
     def mark_cloud_acked(self, incident_id: str) -> None:
         self.conn.execute(
             """
