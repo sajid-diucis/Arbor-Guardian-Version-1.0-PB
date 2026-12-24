@@ -166,13 +166,29 @@ class Stage1Worker:
     def _classify(
         self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
     ) -> AlertDetail | None:
-        state, _device_id = self._parse_state(tenant, patient, payload, now)
+        return self._decide(tenant, patient, payload, now)[0]
+
+    def _decide(
+        self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
+    ) -> tuple[AlertDetail | None, str]:
+        state, device_id = self._parse_state(tenant, patient, payload, now)
         alert = self.engine.classify(state)
+        return self._apply_morning_rule(tenant, patient, state, alert), device_id
+
+    def _apply_morning_rule(
+        self,
+        tenant: str,
+        patient: str,
+        state: GatewayState,
+        alert: AlertDetail | None,
+    ) -> AlertDetail | None:
         if alert is None:
             return None
         session = self.sessions.current(self._hub_key(tenant, patient))
         if session.state == "ABSENT" and session.morning_departure:
             if alert.severity == "P1":
+                if self.engine.has_acute_signal(state):
+                    return alert
                 if session.morning_notified:
                     return None
                 self.sessions.mark_morning_notified(self._hub_key(tenant, patient))
@@ -310,8 +326,7 @@ class Stage1Worker:
             payload = json.loads(raw)
         except json.JSONDecodeError:
             return
-        _state, device_id = self._parse_state(tenant, patient, payload, self._now_local())
-        alert = self.engine.classify(_state)
+        alert, device_id = self._decide(tenant, patient, payload, self._now_local())
         if alert is not None:
             await self._publish_envelope(client, tenant, patient, device_id, alert)
 
@@ -325,8 +340,7 @@ class Stage1Worker:
                 if session.state != "ABSENT" or session.event_id in {"", None}:
                     continue
                 payload: dict[str, Any] = {"bed_present": False}
-                state, device_id = self._parse_state(tenant, patient, payload, now)
-                alert = self.engine.classify(state)
+                alert, device_id = self._decide(tenant, patient, payload, now)
                 if alert is not None:
                     await self._publish_envelope(
                         client, tenant, patient, device_id, alert, event_id=session.event_id

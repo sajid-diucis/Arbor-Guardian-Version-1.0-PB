@@ -172,6 +172,22 @@ class PolicyEngine:
             sms=True,
         )
 
+    def has_acute_signal(self, state: GatewayState) -> bool:
+        """Return True when an independent emergency signal exists (not absence time alone)."""
+        daytime_fall = (
+            not state.bed_present
+            and state.wristband_fall_detected
+            and state.session_mode == "ATTENDED_DAYTIME"
+        )
+        return state.wristband_sos or daytime_fall or (
+            not state.bed_present
+            and (
+                state.bangla_help_kws
+                or (state.acoustic_impact and state.post_impact_stillness_s >= 10.0)
+                or state.vocal_distress_s >= 3.0
+            )
+        )
+
     def _p2_alert(self, state: GatewayState) -> AlertDetail | None:
         condition_a = state.bed_present and (
             state.bangla_help_kws or state.vocal_distress_s >= 3.0
