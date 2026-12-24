@@ -5,6 +5,9 @@ import hashlib
 import hmac
 import json
 import os
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -309,9 +312,6 @@ def build_adapter(
 
 
 def create_app(adapter: IngestionAdapter, settings: IngestionSettings) -> Any:
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse
-
     app = FastAPI(title="Arbor Guardian Ingestion Adapter", version="3.6.0")
     app.state.adapter = adapter
     app.state.settings = settings
