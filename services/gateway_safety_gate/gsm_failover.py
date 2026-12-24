@@ -8,7 +8,7 @@ BANGLA_EMERGENCY_SMS = (
     "Arbor Guardian জরুরি অ্যালার্ট: সাহায্য প্রয়োজন, 999 এ কল করুন। "
     "নিশ্চিত করতে 1 লিখে রিপ্লাই দিন"
 )
-BANGLA_QUIET_SMS = "Arbor Guardian: মা সকালে বিছানা ছেড়েছেন, সাড়া দেননি। একবার খোঁজ নিন।"
+BANGLA_QUIET_SMS = "Arbor Guardian: আপনার প্রিয়জন সকালে বিছানা ছেড়েছেন, কিন্তু সাড়া দেননি। একবার খোঁজ নিন।"
 
 
 @dataclass(frozen=True)
