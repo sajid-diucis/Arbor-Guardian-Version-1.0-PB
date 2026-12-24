@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: arbor
     volumes:
-      - ./db/init/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./db/init_ci:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d arbor"]
       interval: 5s

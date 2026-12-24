@@ -1,0 +1,34 @@
+-- CI-only minimal schema for the deterministic alert path.
+-- This intentionally omits TimescaleDB/pgvector objects so the e2e-docker job
+-- can use the plain postgres:16-alpine image. Production uses db/init/.
+CREATE TABLE IF NOT EXISTS device_registry (
+    device_id TEXT PRIMARY KEY,
+    public_key_pem TEXT NOT NULL,
+    patient_id TEXT,
+    tenant_id TEXT,
+    telemetry_origin TEXT,
+    enrolled_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS patient_consent (
+    patient_id TEXT PRIMARY KEY,
+    elder_consent_recorded_at TIMESTAMPTZ,
+    guardian_cosign_recorded_at TIMESTAMPTZ,
+    consent_status TEXT NOT NULL DEFAULT 'ACTIVE',
+    profiling_opt_out BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS safety_incidents (
+    incident_id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL UNIQUE,
+    tenant_id TEXT NOT NULL,
+    patient_id TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    policy_hash TEXT NOT NULL,
+    offline_dispatched BOOLEAN NOT NULL DEFAULT FALSE,
+    cloud_dispatched BOOLEAN NOT NULL DEFAULT FALSE,
+    ack_status TEXT,
+    acked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
