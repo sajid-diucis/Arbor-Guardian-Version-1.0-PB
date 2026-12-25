@@ -212,12 +212,14 @@ def main() -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(arms, indent=2))
-    assert arms["arbor_full"]["emergency_contact_share"] >= arms["arbor_internet_only"][
+    if arms["arbor_full"]["emergency_contact_share"] < arms["arbor_internet_only"][
         "emergency_contact_share"
-    ]
-    assert arms["timer_10"]["false_p1_per_person_per_night"] >= arms["timer_30"][
+    ]:
+        raise RuntimeError("full Arbor must reach at least as many emergencies as internet-only")
+    if arms["timer_10"]["false_p1_per_person_per_night"] < arms["timer_30"][
         "false_p1_per_person_per_night"
-    ]
+    ]:
+        raise RuntimeError("shorter fixed timers cannot produce fewer false P1 alerts")
 
 
 if __name__ == "__main__":
