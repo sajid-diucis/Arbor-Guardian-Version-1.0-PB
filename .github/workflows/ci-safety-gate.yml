@@ -63,6 +63,17 @@ jobs:
       - run: pip install pytest -r services/cloud_fast_track/requirements.txt
       - run: pytest -v tests/test_cloud_fast_track.py
 
+  event-explanation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: pip install pytest -r services/event_explanation/requirements.txt
+      - run: pytest -v tests/test_event_explanation.py
+
   edge-firmware:
     runs-on: ubuntu-latest
     steps:
