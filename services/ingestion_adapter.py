@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import os
+import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -14,6 +17,12 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+_SERVICES_ROOT = Path(__file__).resolve().parent
+if str(_SERVICES_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVICES_ROOT))
+
+from common.consent import ConsentStore  # noqa: E402
 
 ALLOWED_INGEST_MODES = frozenset({"SIM_DIRECT", "BLYNK_PROTOTYPE", "PROD_MTLS_MQTT"})
 ACUTE_EVENT_TYPES = frozenset(
@@ -145,16 +154,41 @@ class RedisDedupStore:
 
 
 class RedisConsentBackend:
-    def __init__(self, client: Any) -> None:
+    """PostgreSQL patient_consent is the source of truth; Redis is only a <=30s cache.
+
+    A missing key or unavailable stores fail closed to UNKNOWN, never ACTIVE.
+    """
+
+    def __init__(self, client: Any, postgres_pool: Any | None = None) -> None:
         self.client = client
+        self.store = ConsentStore(client, postgres_pool, ttl_s=30)
+        self._pool_lock = asyncio.Lock()
+        self._pool_retry_at = 0.0
+
+    async def _ensure_postgres_pool(self) -> None:
+        if self.store.postgres_pool is not None:
+            return
+        database_url = os.getenv("DATABASE_URL", "")
+        if not database_url or time.monotonic() < self._pool_retry_at:
+            return
+        async with self._pool_lock:
+            if self.store.postgres_pool is not None:
+                return
+            try:
+                import asyncpg
+
+                self.store.postgres_pool = await asyncpg.create_pool(
+                    database_url, min_size=1, max_size=2, timeout=2
+                )
+            except Exception:
+                self._pool_retry_at = time.monotonic() + 30.0
 
     async def status(self, patient_id: str) -> str:
-        raw = await self.client.get(f"consent:{patient_id}")
-        if raw is None:
-            return "ACTIVE"
-        if isinstance(raw, (bytes, bytearray)):
-            return raw.decode("utf-8")
-        return str(raw)
+        await self._ensure_postgres_pool()
+        try:
+            return await self.store.status(patient_id)
+        except Exception:
+            return "UNKNOWN"
 
 
 class MqttPublisher:
@@ -229,12 +263,17 @@ class IngestionAdapter:
 
         acute = self._is_acute(payload)
         privacy_paused = bool(payload.get("privacy_paused", False))
-        if not acute and (privacy_paused or consent_status == "PROFILING_OPT_OUT"):
+        if not acute and (
+            privacy_paused or consent_status in {"PROFILING_OPT_OUT", "UNKNOWN"}
+        ):
             return IngestResult(
                 200,
                 {
                     "suppressed": True,
-                    "reason": "privacy_paused or PROFILING_OPT_OUT suppresses routine telemetry",
+                    "reason": (
+                        "privacy_paused, PROFILING_OPT_OUT, or unknown consent "
+                        "suppresses routine telemetry"
+                    ),
                 },
             )
 

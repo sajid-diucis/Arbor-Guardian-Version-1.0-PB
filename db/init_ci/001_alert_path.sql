@@ -32,3 +32,14 @@ CREATE TABLE IF NOT EXISTS safety_incidents (
     acked_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS incident_records (
+    record_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    patient_id TEXT NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL,
+    source TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

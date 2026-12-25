@@ -111,7 +111,7 @@ jobs:
           PY
       - name: Start broker and services with the cloud down
         run: |
-          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate ingestion
+          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate ingestion care-pathway
       - name: Seed gateway public key
         run: |
           ready=0
@@ -153,20 +153,28 @@ jobs:
         run: |
           docker compose -f docker-compose.ci.yml up -d --build cloud-fast-track
           for _ in {1..60}; do
-            if docker compose -f docker-compose.ci.yml logs safety-gate | grep -q "WAN_RECOVERED"; then
-              exit 0
-            fi
+            docker compose -f docker-compose.ci.yml logs safety-gate | grep -q "WAN_RECOVERED" && break
             sleep 2
           done
-          docker compose -f docker-compose.ci.yml logs safety-gate
-          exit 1
+          if ! docker compose -f docker-compose.ci.yml logs safety-gate | grep -q "WAN_RECOVERED"; then
+            docker compose -f docker-compose.ci.yml logs safety-gate
+            exit 1
+          fi
+          for _ in {1..60}; do
+            synced=$(docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" || true)
+            [ "$synced" -ge 2 ] && break
+            sleep 1
+          done
       - name: Online case A
-        run: python scripts/ci_phase1_docker.py --cases a
+        run: |
+          docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" > /tmp/cloud_voice_before || true
+          python scripts/ci_phase1_docker.py --cases a
       - name: Check case A reached the cloud once per contact
         run: |
+          before=$(cat /tmp/cloud_voice_before 2>/dev/null || echo 0)
           logs=$(docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color)
           voice=$(printf '%s\n' "$logs" | grep -c "MOCK_TELECOM voice_call" || true)
-          [ "$voice" = "2" ] || { echo "expected 2 mock telecom voice calls, got $voice"; exit 1; }
+          [ "$((voice - before))" = "2" ] || { echo "expected 2 new mock telecom voice calls, got $voice with $before before"; exit 1; }
       - name: Online case B
         run: python scripts/ci_phase1_docker.py --cases b
       - name: Check case B sent one quiet SMS and no call
@@ -195,6 +203,28 @@ jobs:
           after=$(docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" || true)
           added=$((after - before))
           [ "$added" = "2" ] || { echo "expected 2 new cloud calls for case E, got $added"; exit 1; }
+      - name: Care pathway full run
+        run: python scripts/care_pathway_trace.py
+      - name: Check the care pathway trace and FHIR file
+        run: |
+          test -s reports/care_pathway_trace.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          trace = json.loads(Path("reports/care_pathway_trace.json").read_text(encoding="utf-8"))
+          assert trace["simulated"] is True
+          steps = {s["step"]: s for s in trace["steps"]}
+          assert "intake" in steps and "referral-note" in steps and "outcome" in steps
+          files = list(Path("reports/clinic_outbox").glob("*.json"))
+          assert files, "no clinic FHIR file written"
+          print("care pathway steps:", ", ".join(s["step"] for s in trace["steps"]))
+          PY
+      - name: Upload care pathway trace
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: care-pathway-trace
+          path: reports/care_pathway_trace.json
       - name: Save the stack log
         if: always()
         run: |
