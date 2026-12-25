@@ -3,67 +3,67 @@
   "steps": [
     {
       "step": "intake",
-      "record_id": "120c6b89-4697-4596-bc39-3b6c8cbc92b4",
+      "record_id": "ffd761b9-9086-4c28-9dd2-f23f80091b32",
       "status": "ok"
     },
     {
       "step": "triage",
-      "record_id": "df4f067f-a85e-438a-bdcc-5e9a52d0d215",
+      "record_id": "04d83ecf-ce2f-41d1-9dd5-6a6cbfbdeb48",
       "result": "Offer a clinic visit"
     },
     {
       "step": "event",
       "source": "bed",
       "kind": "left_bed",
-      "record_id": 133
+      "record_id": 129
     },
     {
       "step": "event",
       "source": "timer",
       "kind": "P2_CHECK",
-      "record_id": 134
+      "record_id": 130
     },
     {
       "step": "event",
       "source": "voice",
       "kind": "answer",
-      "record_id": 135
+      "record_id": 131
     },
     {
       "step": "event",
       "source": "timer",
       "kind": "alert",
-      "record_id": 136
+      "record_id": 132
     },
     {
       "step": "event",
       "source": "cloud",
       "kind": "contact",
-      "record_id": 137
+      "record_id": 133
     },
     {
       "step": "event",
       "source": "reply",
       "kind": "reply",
-      "record_id": 138
+      "record_id": 134
     },
     {
       "step": "level",
-      "record_id": "c44dff56-7499-4770-ac9d-9b00e7539d7f",
+      "record_id": "b7b6a5cd-3a55-4943-ad2c-3f95b07bbfc3",
       "severity": "P1"
     },
     {
       "step": "referral-note",
-      "record_id": "ebd14190-ceb2-4647-8b11-bd8bf180e283"
+      "record_id": "e22aaa8b-c1a2-4f79-aaa4-61b32c97e7af"
     },
     {
       "step": "approval",
-      "record_id": "ebd14190-ceb2-4647-8b11-bd8bf180e283",
+      "record_id": "e22aaa8b-c1a2-4f79-aaa4-61b32c97e7af",
       "status": "ok"
     },
     {
       "step": "send",
-      "fhir_path": "/srv/data/clinics/local-test-clinic/ebd14190-ceb2-4647-8b11-bd8bf180e283.json",
+      "fhir_path": "/srv/data/clinics/local-test-clinic/e22aaa8b-c1a2-4f79-aaa4-61b32c97e7af.json",
       "clinic": "local-test-clinic"
     },
     {
@@ -73,7 +73,7 @@
     },
     {
       "step": "outcome",
-      "record_id": "a74d29ff-9b0e-4535-92e0-695d59fe2b60",
+      "record_id": "df95d179-98de-4cea-94ac-41680c9cdc28",
       "status": "ok"
     }
   ]
