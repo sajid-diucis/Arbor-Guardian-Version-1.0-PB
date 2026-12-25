@@ -14,7 +14,8 @@ from typing import Any
 import aiomqtt
 import asyncpg
 import uvicorn
-from danger import DANGER_SIGNS, DISCLAIMER, evaluate_danger_signs
+from danger import DANGER_SIGNS, DISCLAIMER, evaluate_danger_signs, normalize_answer
+from daytime_report import CONFIRMATION_STATUS, build_pipeline, run_voice_report
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fhir_util import build_fhir_bundle
@@ -46,12 +47,20 @@ settings = Settings()
 pool: asyncpg.Pool | None = None
 store: CarePathwayStore | None = None
 mqtt_task: asyncio.Task[Any] | None = None
+voice_pipeline: Any = None
 
 
 def get_store() -> CarePathwayStore:
     if store is None:
         raise RuntimeError("store is not initialised")
     return store
+
+
+def get_voice_pipeline() -> Any:
+    global voice_pipeline
+    if voice_pipeline is None:
+        voice_pipeline = build_pipeline()
+    return voice_pipeline
 
 
 def _utc_now() -> datetime:
@@ -197,9 +206,66 @@ async def danger_sign_report(request: Request) -> JSONResponse:
     patient_id = str(body.get("patient_id", ""))
     if not patient_id:
         raise HTTPException(status_code=422, detail="patient_id is required")
-    result, answers = evaluate_danger_signs(body.get("answers", {}))
-    record = await get_store().create_danger_report(patient_id, answers, result)
+    answers = body.get("answers", {})
+    daytime_report_id = body.get("daytime_report_id")
+    confirmation_status: str | None = None
+    if daytime_report_id:
+        report = await get_store().get_daytime_report(str(daytime_report_id))
+        if report is None or str(report.get("patient_id")) != patient_id:
+            raise HTTPException(
+                status_code=422, detail="daytime report not found for this patient"
+            )
+        confirmation_status = str(report.get("status"))
+        # The list may only use a confirmed text; anything else is "not sure".
+        if confirmation_status != "CONFIRMED":
+            answers = {sign.key: "not sure" for sign in DANGER_SIGNS}
+    result, answers = evaluate_danger_signs(answers)
+    record = await get_store().create_danger_report(
+        patient_id,
+        answers,
+        result,
+        daytime_report_id=str(daytime_report_id) if daytime_report_id else None,
+        confirmation_status=confirmation_status,
+    )
     return JSONResponse({**record, "result": result, "disclaimer": DISCLAIMER})
+
+
+@app.post("/api/v1/daytime-report/voice")
+async def daytime_report_voice(request: Request) -> JSONResponse:
+    body = await request.json()
+    patient_id = str(body.get("patient_id", ""))
+    audio_base64 = str(body.get("audio_base64", ""))
+    if not patient_id or not audio_base64:
+        raise HTTPException(
+            status_code=422, detail="patient_id and audio_base64 are required"
+        )
+    try:
+        result = await run_voice_report(
+            get_voice_pipeline(),
+            get_store(),
+            patient_id=patient_id,
+            audio_base64=audio_base64,
+            privacy_paused=bool(body.get("privacy_paused", False)),
+            locale_hint=str(body.get("locale_hint", "bn")),
+            dialect_hint=str(body.get("dialect_hint", "unknown")),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return JSONResponse(result)
+
+
+@app.post("/api/v1/daytime-report/{report_id}/confirm")
+async def daytime_report_confirm(report_id: str, request: Request) -> JSONResponse:
+    body = await request.json()
+    report = await get_store().get_daytime_report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="daytime report not found")
+    confirmation = normalize_answer(body.get("confirmation", ""))
+    status = CONFIRMATION_STATUS[confirmation]
+    await get_store().set_daytime_report_status(report_id, status)
+    return JSONResponse(
+        {"report_id": report_id, "status": status, "confirmation": confirmation}
+    )
 
 
 @app.post("/api/v1/intake")

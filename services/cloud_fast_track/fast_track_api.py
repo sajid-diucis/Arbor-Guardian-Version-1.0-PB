@@ -4,11 +4,13 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import aiomqtt
@@ -30,6 +32,12 @@ from cloud_safety_gate import (
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+
+_SERVICES_ROOT = Path(__file__).resolve().parents[1]
+if str(_SERVICES_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVICES_ROOT))
+
+from common.mqtt_tls import mqtt_tls_context  # noqa: E402
 
 log = logging.getLogger("cloud.fast_track")
 
@@ -196,7 +204,9 @@ class MqttAckPublisher:
         self.port = port
 
     async def publish(self, topic: str, payload: dict[str, Any]) -> None:
-        async with aiomqtt.Client(hostname=self.host, port=self.port) as client:
+        async with aiomqtt.Client(
+            hostname=self.host, port=self.port, tls_context=mqtt_tls_context()
+        ) as client:
             await client.publish(topic, payload=json.dumps(payload), qos=1)
 
 
