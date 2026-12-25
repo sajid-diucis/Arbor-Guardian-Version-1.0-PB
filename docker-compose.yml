@@ -35,6 +35,9 @@ services:
       MQTT_HOST: mosquitto
       MQTT_PORT: "1883"
       SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:dev}
+      STAGE1_BATHROOM_DB: /srv/gateway_stage1/data/stage1_bathroom_time.sqlite3
+    volumes:
+      - stage1_data:/srv/gateway_stage1/data
     depends_on:
       - mosquitto
     restart: unless-stopped
@@ -141,4 +144,5 @@ services:
 
 volumes:
   pgdata: {}
+  stage1_data: {}
   neo4jdata: {}
