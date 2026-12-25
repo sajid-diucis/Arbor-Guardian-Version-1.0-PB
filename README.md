@@ -64,6 +64,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | Response Coordination Agent (post-alert LangGraph loop, PostgreSQL state) | `services/response_coordination/agent.py`, `services/response_coordination/response_store.py`, `services/response_coordination/mcp_server.py` | `tests/test_response_coordination.py`, `scripts/ci_response_coordination.py` |
 | Event Explanation Agent (post-alert LangGraph, BN/EN, record-locked lines) | `services/event_explanation/explanation_agent.py`, `services/event_explanation/main.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
 | incident_evidence_mcp (read-only, server-fixed person, audited) | `services/event_explanation/incident_evidence_mcp.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
+| Model-call token usage + Redis answer reuse (evidence + prompt version + model key) | `services/common/model_usage.py`, `scripts/token_usage_report.py` | `tests/test_token_usage.py` |
 
 ## Operational & Ethical Boundaries
 
@@ -115,7 +116,17 @@ mypy services/voice_asr_pipeline/ firmware/esp32_s3/audio_adaptation/python_refe
 g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge && /tmp/test_edge
 python -m json.tool device_registry.json > /dev/null
 bash -n scripts/generate_mtls_certs.sh
+python scripts/token_usage_report.py
 ```
+
+### Model token usage
+
+Every post-alert model call (event explanation, MedGemma P4 brief, wellness summary, Whisper-BN
+ASR) appends one JSONL record to `data/token_usage.jsonl` (`TOKEN_USAGE_LOG_PATH`) with the input,
+output, input/output/reused tokens, latency, and whether a fixed template was used. Answers are
+reused from Redis only when the evidence, prompt version, and model all match; cache reuse never
+counts as a real model run. `python scripts/token_usage_report.py` aggregates the log into
+`reports/token_usage.json` and marks `real_model_ran`. Raw audio never enters the log (digest only).
 
 ## Operations & compliance docs
 

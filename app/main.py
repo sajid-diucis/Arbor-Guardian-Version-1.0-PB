@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from redis.asyncio import Redis
 
 from app import __version__
 from app.alerting import AlertDispatcher
@@ -17,6 +18,7 @@ from app.llm import ARTICLE_50_LABEL, CriticalPathViolation, summarize_wellness
 from app.local_gate import LocalSafetyGate
 from app.models import ConsentRecord, SafetyDecision, Severity, TelemetryEvent
 from app.policy import GatePolicy
+from services.common.model_usage import AnswerCache, TokenUsageRecorder
 
 
 class GrantRequest(BaseModel):
@@ -66,7 +68,10 @@ async def lifespan(app: FastAPI):
     app.state.local_gate = LocalSafetyGate(policy, wan_timeout_s=settings.wan_timeout_s)
     app.state.cloud_gate = CloudSafetyGate(policy, audit, dispatcher)
     app.state.consent = ConsentManager(settings.profiling_consent_max_revocation_latency_s)
+    redis_client = Redis.from_url(settings.redis_url)
+    app.state.answer_cache = AnswerCache(redis_client)
     yield
+    await redis_client.aclose()
 
 
 app = FastAPI(title="Arbor Guardian", version=__version__, lifespan=lifespan)
@@ -105,6 +110,8 @@ async def summarize(request: SummaryRequest) -> JSONResponse:
             event,
             vllm_base_url=app.state.settings.vllm_base_url,
             model=app.state.settings.vllm_model,
+            usage=TokenUsageRecorder(),
+            cache=app.state.answer_cache,
         )
     except CriticalPathViolation as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
