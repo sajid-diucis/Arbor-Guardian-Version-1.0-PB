@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install aiomqtt cryptography httpx 'mcp<2'
+      - run: pip install aiomqtt cryptography httpx "mcp>=1,<2" pytest pytest-asyncio
       - name: Generate gateway key
         run: |
           mkdir -p ci_keystore
@@ -113,7 +113,7 @@ jobs:
           PY
       - name: Start broker and services with the cloud down
         run: |
-          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate ingestion care-pathway
+          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate ingestion care-pathway ai-governance-mcp
       - name: Seed gateway public key
         run: |
           ready=0
@@ -230,6 +230,18 @@ jobs:
         with:
           name: care-pathway-trace
           path: reports/care_pathway_trace.json
+      - name: Wait for the AI governance MCP service
+        run: |
+          for _ in {1..60}; do
+            if python -c "import socket; socket.create_connection(('127.0.0.1',8110),2)" 2>/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -f docker-compose.ci.yml logs ai-governance-mcp --no-color | tail -80
+          exit 1
+      - name: Call every MCP tool against the Docker service
+        run: MCP_BASE_URL=http://127.0.0.1:8110 python -m pytest tests/test_mcp_tools.py -q
       - name: Start response coordination
         run: |
           docker compose -f docker-compose.ci.yml up -d --build response-coordination
