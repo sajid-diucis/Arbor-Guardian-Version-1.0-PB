@@ -37,7 +37,7 @@ jobs:
           key: bge-m3-${{ runner.os }}-v1
           restore-keys: bge-m3-${{ runner.os }}-
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install FlagEmbedding asyncpg
+      - run: pip install FlagEmbedding asyncpg cryptography
       - name: Run BGE-M3 top-4 benchmark
         run: >
           python scripts/note_search_benchmark.py --embedder bge-m3
