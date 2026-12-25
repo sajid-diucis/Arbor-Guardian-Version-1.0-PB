@@ -48,6 +48,30 @@ flowchart LR
 | EMA/NVS adaptation | `firmware/esp32_s3/csi_fusion/edge_adaptation.h/.cpp` | `tests/test_csi_fusion.py` |
 | Python reference mirror | `firmware/esp32_s3/csi_fusion/python_reference/csi_fusion_ref.py` | offline pytest, ruff, mypy |
 | Watchdog parity | `CSI_WATCHDOG_TIMEOUT_MS = 1000` | code + live bench TODO below |
+| Wi-Fi learning loop (label collection, train, gate, drift, retrain) | `firmware/esp32_s3/csi_fusion/edge_adaptation.h/.cpp` (`WifiLabelLearner`), `firmware/esp32_s3/csi_fusion/python_reference/csi_learning_ref.py` | `tests/test_csi_learning.py`, `firmware/tests/test_csi_learning.cpp` |
+
+## Supervised Wi-Fi learning loop (generated-data verified)
+
+The wristband (walking/sitting/standing/still) and the bed sensor
+(in_bed/left_bed/restless) supervise a Wi-Fi CSI activity model. The loop is:
+
+1. **Match clocks.** Per-source median offset from paired sync beacons
+   (`estimate_clock_offset_ms`); a 250 ms guard band drops boundary windows.
+   Unaligned sources, ambiguous overlaps, and source/label mismatches never train.
+2. **Collect labels.** CSI windows whose edge-clock center falls inside exactly
+   one aligned label span become labeled samples (bounded 32 per class).
+3. **Train.** Per-class L2-normalized centroids, minimum 8 samples per class;
+   mirrors `WifiLabelLearner::train()` in `edge_adaptation.cpp`.
+4. **Test on unseen days.** The holdout day must never appear in training; the
+   candidate is adopted only if accuracy >= 0.85 and every class recall >= 0.60.
+   A failed gate keeps the previously adopted model.
+5. **Watch for change.** A 64-sample rolling correctness window flags drift when
+   accuracy < 0.70 over >= 24 samples, triggering retraining through the same
+   unseen-day gate.
+6. **Stay advisory.** Similarity < 0.55 or margin < 0.10 answers "unknown".
+   Disagreement with the bed sensor only requests the band again and may add an
+   extra check (`apply_wifi_assist`); it never cancels, delays, or lowers a
+   P1/P2 alert, bed-exit timer, or fusion state.
 
 ## Remaining bench validation (physical ESP32-S3 N16R8)
 
