@@ -1,0 +1,18 @@
+services:
+  hapi-fhir:
+    image: hapiproject/hapi:v8.12.0-2
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  referral-mcp:
+    build:
+      context: .
+      dockerfile: services/referral_mcp/Dockerfile
+    environment:
+      HAPI_FHIR_BASE_URL: http://hapi-fhir:8080/fhir
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8005"
+    ports:
+      - "127.0.0.1:8005:8005"
+    depends_on:
+      - hapi-fhir
