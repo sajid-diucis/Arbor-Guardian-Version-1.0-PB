@@ -5,6 +5,7 @@ Every fact line carries a record_id. A fact with no record is shown as
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 NOT_KNOWN_EN = "not known"
@@ -133,10 +134,20 @@ def build_referral_lines(
     return lines
 
 
+def _payload(record: dict[str, Any]) -> dict[str, Any]:
+    raw = record.get("payload") or {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
 def _answer_text(answer: dict[str, Any] | None, locale: str) -> str:
     if not answer:
         return NOT_KNOWN_EN if locale == "en" else NOT_KNOWN_BN
-    payload = answer.get("payload") or {}
+    payload = _payload(answer)
     intent = payload.get("response_intent") or payload.get("text") or NOT_KNOWN_EN
     return str(intent)
 
@@ -144,7 +155,7 @@ def _answer_text(answer: dict[str, Any] | None, locale: str) -> str:
 def _responder_text(responder: dict[str, Any] | None, locale: str) -> str:
     if not responder:
         return NOT_KNOWN_EN if locale == "en" else NOT_KNOWN_BN
-    payload = responder.get("payload") or {}
+    payload = _payload(responder)
     contact = payload.get("contact_id") or payload.get("phone") or NOT_KNOWN_EN
     status = payload.get("status") or "attempted"
     return f"{contact} ({status})"
