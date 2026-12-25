@@ -27,7 +27,7 @@ running system**. Evidence: `notebooks/medgemma_eval.ipynb` (executed, with outp
 **Links**
 - Demo: https://arborgurdian.com/demo
 - Documentation: https://arborgurdian.com/docs
-- Latest green CI run on `main`: https://github.com/sajid-diucis/Arbor-Guardian-Version-1.0-PB/actions/runs/51813360346
+- Latest green CI run on `main`: https://github.com/sajid-diucis/Arbor-Guardian-Version-1.0-PB/actions/runs/51821564485
 
 **License**
 Apache License 2.0 — see [LICENSE](LICENSE).

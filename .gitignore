@@ -12,6 +12,7 @@ reports/*
 !reports/note_search_benchmark.json
 !reports/redteam.json
 !reports/token_usage.json
+!reports/simulated_comparison.json
 dist/
 build/
 *.egg-info/
