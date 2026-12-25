@@ -234,7 +234,12 @@ class LocalSafetyGate:
             await asyncio.sleep(5)
             pending = self.outbox.list_pending_gsm()
             incident_ids = [row["incident_id"] for row in pending]
-            if incident_ids and self.gsm.poll_inbound_once_for(incident_ids):
+            created_map = {
+                str(row["incident_id"]): str(row.get("created_at") or "") for row in pending
+            }
+            if incident_ids and self.gsm.poll_inbound_once_for(
+                incident_ids, incident_created_at=created_map
+            ):
                 for incident_id in incident_ids:
                     self.outbox.mark_ack_status(incident_id, "ACK_SMS_1")
 

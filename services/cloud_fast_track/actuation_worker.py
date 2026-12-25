@@ -257,6 +257,7 @@ class ActuationWorker:
         tier2_numbers: list[str] | None = None,
         tier3_recipients: list[str] | None = None,
         escalation_callback: EscalationCallback | None = None,
+        explanation_url: str = "",
     ) -> None:
         self.telecom = telecom
         self.public_key_pem = public_key_pem
@@ -267,6 +268,7 @@ class ActuationWorker:
         self.tier2_numbers = tier2_numbers or []
         self.tier3_recipients = tier3_recipients or []
         self.escalation_callback = escalation_callback
+        self.explanation_url = explanation_url.rstrip("/")
 
     async def fan_out_incident(
         self, token_payload: dict[str, Any], signature_b64: str
@@ -282,7 +284,23 @@ class ActuationWorker:
             tasks.append(self._tier3_fanout(token, escalated=False))
         results = list(await asyncio.gather(*tasks))
         self._schedule_escalation(token)
+        if token.severity in {"P1", "P2"} and self.explanation_url:
+            asyncio.create_task(self._request_explanation(token.incident_id))
         return ActuationRun(incident_id=token.incident_id, results=results)
+
+    async def _request_explanation(self, incident_id: str) -> None:
+        """Post-alert only: ask the Event Explanation Agent; never block actuation."""
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.post(
+                    f"{self.explanation_url}/api/v1/explanations",
+                    json={"incident_id": incident_id},
+                )
+            log.info(
+                "event explanation requested for %s -> %s", incident_id, response.status_code
+            )
+        except Exception:
+            log.exception("event explanation request failed for %s", incident_id)
 
     async def _tier1_fanout(self, token: ActuationToken) -> list[dict[str, Any]]:
         jobs: list[Any] = []

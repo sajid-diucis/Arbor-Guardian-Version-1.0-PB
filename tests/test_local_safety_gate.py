@@ -152,7 +152,13 @@ def test_inbound_sms_1_stops_redials() -> None:
     assert service.redial("inc-1")
     assert len(driver.calls) == calls_after_dispatch + 2
 
-    assert service.handle_inbound_sms("+88017", "1", "inc-1")
+    assert service.handle_inbound_sms(
+        "+88017",
+        "1",
+        "inc-1",
+        received_at="2026-01-01T03:05:00+00:00",
+        incident_created_at="2026-01-01T03:00:00+00:00",
+    )
     calls_before = len(driver.calls)
     assert not service.redial("inc-1")
     assert len(driver.calls) == calls_before
