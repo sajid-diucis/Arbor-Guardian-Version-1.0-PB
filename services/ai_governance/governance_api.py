@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -9,6 +14,13 @@ from typing import Any
 from fairness_audit import SubgroupFairnessAuditor
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+
+_SERVICES_ROOT = Path(__file__).resolve().parents[1]
+if str(_SERVICES_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVICES_ROOT))
+
+from common.consent import ConsentStore as PgConsentStore  # noqa: E402
+from nightly_summary import NightlyRestlessnessSummary, load_saved_nights  # noqa: E402
 
 CONSENT_ACTIVE = "ACTIVE"
 CONSENT_REVOKED = "REVOKED"
@@ -102,11 +114,11 @@ class ConsentStore:
                         updated_at = EXCLUDED.updated_at
                     """,
                     patient_id,
-                    elder_consent_recorded_at,
-                    guardian_cosign_recorded_at,
+                    datetime.fromisoformat(elder_consent_recorded_at),
+                    datetime.fromisoformat(guardian_cosign_recorded_at),
                     CONSENT_ACTIVE,
                     profiling_opt_out,
-                    _now_iso(),
+                    datetime.now(UTC),
                 )
         return {
             "patient_id": patient_id,
@@ -129,7 +141,7 @@ class ConsentStore:
                     """,
                     patient_id,
                     CONSENT_REVOKED,
-                    _now_iso(),
+                    datetime.now(UTC),
                 )
         return {"patient_id": patient_id, "consent_status": CONSENT_REVOKED}
 
@@ -152,13 +164,58 @@ def create_app(
     store: ConsentStore | None = None,
     auditor: SubgroupFairnessAuditor | None = None,
     audit: WormAuditLog | None = None,
+    pg_pool: Any | None = None,
 ) -> FastAPI:
     store = store or ConsentStore()
     auditor = auditor or SubgroupFairnessAuditor()
     audit = audit or WormAuditLog("data/governance_worm_audit.jsonl")
     latest_fairness_report: dict[str, Any] = {}
+    summarizer = NightlyRestlessnessSummary()
 
-    app = FastAPI(title="Arbor Guardian AI Governance", version="3.6.0")
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        pool = pg_pool
+        owns_pool = False
+        if pool is None:
+            database_url = os.getenv("DATABASE_URL", "")
+            if database_url:
+                import asyncpg
+
+                pool = await asyncpg.create_pool(database_url, min_size=1, max_size=4)
+                owns_pool = True
+        if store.pg_pool is None:
+            store.pg_pool = pool
+        app.state.pg_pool = pool
+        app.state.nightly_consent = PgConsentStore(None, pool)
+        try:
+            yield
+        finally:
+            if owns_pool and pool is not None:
+                await pool.close()
+
+    app = FastAPI(title="Arbor Guardian AI Governance", version="3.6.0", lifespan=lifespan)
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/api/v1/nightly-summary/{patient_id}")
+    async def nightly_summary(patient_id: str) -> dict[str, Any]:
+        pool = getattr(app.state, "pg_pool", None)
+        if pool is None:
+            raise HTTPException(status_code=503, detail="nightly summary requires PostgreSQL")
+        consent = await app.state.nightly_consent.status(patient_id)
+        nights, t_i95 = await load_saved_nights(pool, patient_id)
+        try:
+            result = await summarizer.run(
+                patient_id,
+                nights,
+                consent_status=consent,
+                t_i95_minutes=t_i95,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return json.loads(json.dumps(asdict(result), default=str))
 
     @app.post("/api/v1/consent/{patient_id}")
     async def record_consent(patient_id: str, body: ConsentRecordRequest) -> dict[str, Any]:
@@ -207,8 +264,6 @@ def create_app(
 
 
 def main() -> None:
-    import os
-
     import uvicorn
 
     port = int(os.getenv("AI_GOVERNANCE_PORT", "8100"))

@@ -74,6 +74,20 @@ jobs:
       - run: pip install pytest -r services/event_explanation/requirements.txt
       - run: pytest -v tests/test_event_explanation.py tests/test_note_search.py
 
+  token-usage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: pip install pytest -r services/event_explanation/requirements.txt
+      - run: pip install -r services/medgemma_pipeline/requirements.txt
+      - run: pytest -v tests/test_token_usage.py
+      - run: python scripts/token_usage_report.py --log data/token_usage.jsonl --out reports/token_usage.json
+      - run: python -m json.tool reports/token_usage.json > /dev/null
+
   edge-firmware:
     runs-on: ubuntu-latest
     steps:

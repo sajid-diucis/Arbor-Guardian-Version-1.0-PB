@@ -234,6 +234,19 @@ services:
       postgres:
         condition: service_healthy
 
+  ai-governance:
+    build:
+      context: .
+      dockerfile: services/ai_governance/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      AI_GOVERNANCE_PORT: "8100"
+    ports:
+      - "127.0.0.1:8100:8100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   note-indexer:
     build:
       context: .

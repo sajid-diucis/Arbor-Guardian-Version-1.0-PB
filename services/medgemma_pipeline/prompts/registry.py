@@ -101,6 +101,13 @@ class PromptRegistry:
         relative_path = _SYSTEM_FILE_BY_TASK[task]
         return self._verified_bytes(relative_path).decode("utf-8")
 
+    def prompt_version(self, task: str) -> str:
+        if task not in ALLOWED_TASKS:
+            raise PromptRegistryError(f"unsupported prompt task: {task}")
+        entries = self._hash_entries()
+        system_hash = entries.get(_SYSTEM_FILE_BY_TASK[task], "unpinned")
+        return f"{task}:{system_hash[:16]}"
+
     def load_json_schema(self, task: str) -> dict[str, Any]:
         if task not in ALLOWED_TASKS:
             raise PromptRegistryError(f"unsupported schema task: {task}")
