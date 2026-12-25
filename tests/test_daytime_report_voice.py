@@ -322,7 +322,18 @@ async def test_danger_signs_without_report_unchanged(
     wired: FakeStore, client: httpx.AsyncClient
 ) -> None:
     report = await client.post(
-        "/api/v1/danger-signs", json={"patient_id": "p1", "answers": {"chest_pain": "no"}}
+        "/api/v1/danger-signs",
+        json={
+            "patient_id": "p1",
+            "answers": {
+                "chest_pain": "no",
+                "trouble_breathing": "no",
+                "sudden_weakness_or_slurred_speech": "no",
+                "heavy_bleeding": "no",
+                "head_injury_after_fall": "no",
+                "cannot_be_woken": "no",
+            },
+        },
     )
     assert report.json()["result"] == "Offer a clinic visit"
 
