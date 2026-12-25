@@ -262,8 +262,22 @@ async def run_checks(sim: Any, env: dict[str, str], edge_key: Any) -> None:
                 "device_ts": sim_ts(400),
             }
             await driver.ingest(client, sos)
+            # Stage 1 emits its own envelope event_id; pick the new P1 (not the
+            # absence episode) from the classified stream.
+            def sos_p1() -> str:
+                for item in driver.classified:
+                    candidate = str(item.get("event_id"))
+                    if (
+                        str(item.get("severity")) == "P1"
+                        and candidate
+                        and candidate != event_id
+                    ):
+                        return candidate
+                return ""
+
+            sos_event_id = await wait_for(sos_p1, 90.0, "SOS P1 on MQTT")
             sos_incident = await wait_for(
-                lambda: driver.incident_for("evt-compose-check-sos"),
+                lambda: driver.incident_for(sos_event_id),
                 90.0,
                 "cloud dispatch of SOS with agent down",
             )
