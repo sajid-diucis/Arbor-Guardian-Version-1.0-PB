@@ -10,7 +10,7 @@ import asyncio
 import hashlib
 import json
 import math
-import re
+import unicodedata
 from datetime import datetime
 from typing import Any, Protocol
 
@@ -51,7 +51,17 @@ class Embedder(Protocol):
 
 
 def _tokens(text: str) -> list[str]:
-    return re.findall(r"\w+", text.lower(), flags=re.UNICODE)
+    tokens: list[str] = []
+    current: list[str] = []
+    for char in text.lower():
+        if char.isalnum() or char == "_" or unicodedata.category(char) in {"Mn", "Mc", "Me"}:
+            current.append(char)
+        elif current:
+            tokens.append("".join(current))
+            current = []
+    if current:
+        tokens.append("".join(current))
+    return tokens
 
 
 class FakeEmbedder:
@@ -113,6 +123,10 @@ def note_document(lines: Any) -> str:
 
 def _vector_literal(vector: list[float]) -> str:
     return "[" + ",".join(f"{value:.6f}" for value in vector) + "]"
+
+
+def _or_tsquery(query: str) -> str:
+    return " | ".join(_tokens(query))
 
 
 def reciprocal_rank_fusion(
@@ -195,15 +209,18 @@ async def search_confirmed_notes(
         _vector_literal(query_vector),
         candidates,
     )
-    keyword_rows = await conn.fetch(
-        "SELECT note_id, document, confirmed_at FROM note_search_index "
-        "WHERE patient_id = $1 AND tsv @@ plainto_tsquery('simple', $2) "
-        "ORDER BY ts_rank(tsv, plainto_tsquery('simple', $2)) DESC, confirmed_at DESC "
-        "LIMIT $3",
-        person_id,
-        query,
-        candidates,
-    )
+    tsquery = _or_tsquery(query)
+    keyword_rows: list[Any] = []
+    if tsquery:
+        keyword_rows = await conn.fetch(
+            "SELECT note_id, document, confirmed_at FROM note_search_index "
+            "WHERE patient_id = $1 AND tsv @@ to_tsquery('simple', $2) "
+            "ORDER BY ts_rank(tsv, to_tsquery('simple', $2)) DESC, confirmed_at DESC "
+            "LIMIT $3",
+            person_id,
+            tsquery,
+            candidates,
+        )
     documents = {str(row["note_id"]): row for row in [*vector_rows, *keyword_rows]}
     fused = reciprocal_rank_fusion(
         [str(row["note_id"]) for row in vector_rows],

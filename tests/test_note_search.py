@@ -64,6 +64,12 @@ def test_note_document_reads_jsonb_string_and_lines() -> None:
     assert note_document(json.dumps(lines, ensure_ascii=False)) == "fever down জ্বর কমেছে"
 
 
+def test_keyword_query_ors_tokens_for_recall() -> None:
+    assert note_search._or_tsquery("জ্বর কমা") == "জ্বর | কমা"
+    assert note_search._or_tsquery("bed exit!") == "bed | exit"
+    assert note_search._or_tsquery("!!!") == ""
+
+
 class SearchConn:
     def __init__(self) -> None:
         self.statements: list[str] = []
