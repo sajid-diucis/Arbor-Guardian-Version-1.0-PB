@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
 
 namespace arbor {
 namespace bedroom_node {
@@ -16,6 +17,7 @@ constexpr uint32_t kBedDebounceMs = 3000;
 constexpr uint32_t kRoutineTelemetryMs = 15000;
 constexpr uint32_t kCalibrationSamples = 20;
 constexpr uint32_t kSeqBlockSize = 64;
+constexpr std::size_t kPendingQueueCapacity = 64;
 
 }  // namespace bedroom_node
 }  // namespace arbor

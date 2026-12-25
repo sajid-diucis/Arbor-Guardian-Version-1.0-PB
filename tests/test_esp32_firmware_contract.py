@@ -93,7 +93,22 @@ def cpp_binaries(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         ],
         check=True,
     )
-    return {"builder": builder, "bed_test": bed_test}
+
+    queue_test = build_dir / "pending_queue_test"
+    subprocess.run(  # noqa: S603
+        [
+            shutil.which("g++") or "g++",
+            "-std=c++17",
+            "-Wall",
+            "-Werror",
+            f"-I{include}",
+            str(FIRMWARE / "host" / "pending_queue_test.cpp"),
+            "-o",
+            str(queue_test),
+        ],
+        check=True,
+    )
+    return {"builder": builder, "bed_test": bed_test, "queue_test": queue_test}
 
 
 def run_builder(builder: Path, **values: Any) -> bytes:
@@ -263,6 +278,15 @@ def test_broken_wire_is_null_not_out_of_bed(
         privacy_paused=False,
     )
     assert b'"bed_present":null' in message
+
+
+def test_pending_queue_flushes_oldest_first_and_keeps_acute(
+    cpp_binaries: dict[str, Path],
+) -> None:
+    result = subprocess.run(  # noqa: S603
+        [str(cpp_binaries["queue_test"])], check=False, capture_output=True
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8")
 
 
 def test_null_bed_state_starts_no_absence() -> None:

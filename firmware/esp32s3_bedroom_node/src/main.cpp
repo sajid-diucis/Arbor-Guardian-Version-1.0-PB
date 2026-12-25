@@ -14,6 +14,7 @@
 #include "bed_sensor.h"
 #include "config.h"
 #include "device_crypto.h"
+#include "pending_queue.h"
 #include "pin_config.h"
 #include "secrets.h"
 #include "telemetry_message.h"
@@ -24,6 +25,7 @@ using arbor::bedroom_node::BedCalibration;
 using arbor::bedroom_node::BedPresence;
 using arbor::bedroom_node::BedPresenceTracker;
 using arbor::bedroom_node::EdgeIdentity;
+using arbor::bedroom_node::PendingQueue;
 using arbor::bedroom_node::TelemetryMessage;
 
 DHT g_dht(arbor::bedroom_node::PIN_DHT22, DHT22);
@@ -37,7 +39,7 @@ uint64_t g_seq = 1;
 uint64_t g_seq_watermark = 1;
 uint32_t g_last_telem_ms = 0;
 bool g_privacy_paused = false;
-std::vector<std::string> g_pending;
+PendingQueue g_pending(arbor::bedroom_node::kPendingQueueCapacity);
 
 bool read_privacy_toggle() {
     return digitalRead(arbor::bedroom_node::PIN_PRIVACY_SW) == LOW;
@@ -85,9 +87,10 @@ void flush_pending() {
     if (!g_identity.ready || WiFi.status() != WL_CONNECTED) {
         return;
     }
-    // Newest first: the most recent bed state is the one the gateway needs.
-    for (std::size_t index = g_pending.size(); index > 0; --index) {
-        std::string& body = g_pending[index - 1];
+    // Oldest first: replay bed-state transitions in the order they happened so a
+    // stale "in bed" cannot overtake a later "out of bed" and restart a timer.
+    while (!g_pending.empty()) {
+        const std::string body = g_pending.front().body;
         std::string signature_b64;
         if (!sign_text(body, signature_b64)) {
             return;
@@ -95,7 +98,7 @@ void flush_pending() {
         if (!http_post_canonical(body, signature_b64)) {
             return;
         }
-        g_pending.erase(g_pending.begin() + static_cast<std::ptrdiff_t>(index - 1));
+        g_pending.pop_front();
     }
 }
 
@@ -141,15 +144,16 @@ std::string build_message() {
     return arbor::bedroom_node::build_canonical_json(message);
 }
 
-void send_or_queue(const std::string& body) {
-    std::string signature_b64;
-    if (g_identity.ready && WiFi.status() == WL_CONNECTED && sign_text(body, signature_b64) &&
-        http_post_canonical(body, signature_b64)) {
-        return;
+void send_or_queue(const std::string& body, bool acute) {
+    // Never let a live message overtake queued ones: drain the queue first so the
+    // gateway always sees messages in seq_no order.
+    if (g_pending.empty() && g_identity.ready && WiFi.status() == WL_CONNECTED) {
+        std::string signature_b64;
+        if (sign_text(body, signature_b64) && http_post_canonical(body, signature_b64)) {
+            return;
+        }
     }
-    if (g_pending.size() < 64) {
-        g_pending.push_back(body);
-    }
+    g_pending.push(body, acute);
 }
 
 void ensure_wifi() {
@@ -323,7 +327,7 @@ void loop() {
 
     if (bed_changed || now - g_last_telem_ms >= arbor::bedroom_node::kRoutineTelemetryMs) {
         g_last_telem_ms = now;
-        send_or_queue(build_message());
+        send_or_queue(build_message(), false);
     }
 
     if (!g_pending.empty()) {
