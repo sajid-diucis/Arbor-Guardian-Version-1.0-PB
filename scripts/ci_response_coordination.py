@@ -15,7 +15,7 @@ from typing import Any
 import aiomqtt
 import httpx
 
-BASE_URL = os.getenv("RESPONSE_URL", "http://127.0.0.1:8002")
+BASE_URL = os.getenv("RESPONSE_URL", "http://127.0.0.1:8004")
 MQTT_HOST = os.getenv("MQTT_HOST", "127.0.0.1")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 EVENT_ID = "evt-r-coord-1"

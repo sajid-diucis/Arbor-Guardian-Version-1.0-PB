@@ -15,6 +15,8 @@ from typing import Any, Protocol, cast
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicKey
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 _SERVICES_ROOT = Path(__file__).resolve().parent
 if str(_SERVICES_ROOT) not in sys.path:
@@ -348,9 +350,6 @@ def build_adapter(
 
 
 def create_app(adapter: IngestionAdapter, settings: IngestionSettings) -> Any:
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse
-
     app = FastAPI(title="Arbor Guardian Ingestion Adapter", version="3.6.0")
     app.state.adapter = adapter
     app.state.settings = settings

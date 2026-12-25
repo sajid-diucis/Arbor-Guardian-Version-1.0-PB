@@ -42,6 +42,34 @@ services:
       timeout: 5s
       retries: 5
 
+  ingestion:
+    build:
+      context: .
+      dockerfile: services/ingestion_adapter/Dockerfile
+    ports:
+      - "127.0.0.1:8010:8000"
+    environment:
+      INGEST_MODE: PROD_MTLS_MQTT
+      DEVICE_REGISTRY_PATH: /srv/device_registry.json
+      REDIS_URL: redis://redis:6379/0
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+    volumes:
+      - ./device_registry.json:/srv/device_registry.json:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   neo4j:
     image: neo4j:5.24.2-community
     ports:

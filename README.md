@@ -8,6 +8,7 @@ Arbor Guardian is a home safety system that watches over a person at home and ca
 - Bed exit → gentle Bangla voice check → P1 alert, with one event id through the whole path.
 - Internet failure falls back to the GSM modem, and the alert syncs to the cloud when the internet returns.
 - ECDSA-signed gateway-to-cloud delivery, consent rules, and the quiet "up for the day" family SMS.
+- ESP32-S3 reference firmware for Version 1: builds and passes tests on a computer.
 
 **Not yet tested on hardware:**
 - Real ESP32-S3 bed sensor, SIM7600 GSM modem, wristband, microphone, and real phone calls and SMS.
@@ -59,6 +60,8 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | Interactive Bedside 2-Way `P2_CHECK` Voice State | `services/care_coordination/bedside_voice_state.py` | `tests/test_v36_safety_invariants.py` |
 | Phase 2 Research Track (sEMG gate + CSI anchor) | `services/research_track/semg_gate.py`, `services/research_track/csi_anchor.py` | `tests/test_v36_safety_invariants.py` |
 | Response Coordination Agent (post-alert LangGraph loop, PostgreSQL state) | `services/response_coordination/agent.py`, `services/response_coordination/response_store.py`, `services/response_coordination/mcp_server.py` | `tests/test_response_coordination.py`, `scripts/ci_response_coordination.py` |
+| Event Explanation Agent (post-alert LangGraph, BN/EN, record-locked lines) | `services/event_explanation/explanation_agent.py`, `services/event_explanation/main.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
+| incident_evidence_mcp (read-only, server-fixed person, audited) | `services/event_explanation/incident_evidence_mcp.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
 
 ## Operational & Ethical Boundaries
 
