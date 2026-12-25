@@ -1,0 +1,77 @@
+name: referral-check
+
+on:
+  push:
+    paths:
+      - "services/referral_mcp/**"
+      - "docker-compose.clinic.yml"
+      - "tests/test_referral_mcp.py"
+      - ".github/workflows/referral-check.yml"
+  pull_request:
+    paths:
+      - "services/referral_mcp/**"
+      - "docker-compose.clinic.yml"
+      - "tests/test_referral_mcp.py"
+      - ".github/workflows/referral-check.yml"
+
+jobs:
+  referral-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - run: pip install "mcp>=1,<2"
+      - run: pytest -q tests/test_referral_mcp.py
+      - name: Start sample clinic (HAPI FHIR) and referral MCP
+        run: docker compose -f docker-compose.clinic.yml up -d --build
+      - name: Wait for HAPI FHIR metadata
+        run: |
+          ready=0
+          for _ in {1..60}; do
+            if curl -sf http://127.0.0.1:8080/fhir/metadata > /dev/null; then
+              ready=1
+              break
+            fi
+            sleep 5
+          done
+          [ "$ready" = "1" ] || { docker compose -f docker-compose.clinic.yml logs hapi-fhir --no-color | tail -50; exit 1; }
+      - name: Approved referral round-trip and unapproved refusal
+        run: python services/referral_mcp/ci_check.py
+      - name: Show referral MCP audit log on failure
+        if: failure()
+        run: docker compose -f docker-compose.clinic.yml logs referral-mcp --no-color | tail -60
+      - name: Check referral report
+        run: |
+          test -s reports/referral_check.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/referral_check.json").read_text(encoding="utf-8"))
+          assert report["synthetic"] is True
+          assert report["unapproved_refused"] is True
+          assert report["resource_id"].startswith("ServiceRequest/")
+          assert report["read_back_matches"] is True
+          assert report["count_after"] == report["count_before"] + 1
+          print("referral resource:", report["resource_id"])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: referral-check-report
+          path: reports/referral_check.json
+      - name: Save clinic stack logs
+        if: always()
+        run: |
+          mkdir -p logs
+          docker compose -f docker-compose.clinic.yml logs --no-color > logs/clinic.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: referral-clinic-logs
+          path: logs/clinic.log
+      - name: Stop clinic stack
+        if: always()
+        run: docker compose -f docker-compose.clinic.yml down -v
