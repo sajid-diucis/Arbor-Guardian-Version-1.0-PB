@@ -376,6 +376,56 @@ jobs:
         with:
           name: note-search-benchmark
           path: reports/note_search_benchmark.json
+      - name: Start ai governance
+        run: |
+          docker compose -f docker-compose.ci.yml up -d --build ai-governance
+          for _ in {1..60}; do
+            python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=2)" && break
+            sleep 2
+          done
+          python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=2)"
+      - name: Seed simulated nights for the nightly summary
+        run: |
+          docker compose -f docker-compose.ci.yml exec -T postgres psql -U postgres -d arbor -v ON_ERROR_STOP=1 <<SQL
+          INSERT INTO patient_consent (patient_id, consent_status)
+          VALUES ('p-night', 'ACTIVE'), ('p-drift', 'ACTIVE'),
+                 ('p-flag', 'ACTIVE'), ('p-short', 'ACTIVE')
+          ON CONFLICT (patient_id) DO UPDATE SET
+            consent_status = 'ACTIVE', updated_at = now();
+          INSERT INTO telemetry_epochs (patient_id, device_id, epoch_ts, restlessness, temp_c, t_i95_min)
+          SELECT 'p-night', 'dev-night',
+                 '2026-01-01 22:00:00+06'::timestamptz + make_interval(days => d),
+                 1.0, 28.0, 15.0
+          FROM generate_series(0, 27) AS d
+          ON CONFLICT (device_id, epoch_ts) DO NOTHING;
+          INSERT INTO telemetry_epochs (patient_id, device_id, epoch_ts, restlessness, temp_c, t_i95_min)
+          SELECT 'p-drift', 'dev-drift',
+                 '2026-01-01 22:00:00+06'::timestamptz + make_interval(days => d),
+                 CASE WHEN d < 14 THEN 1.0 ELSE 1.0 + (d - 13) * 0.8 END, 28.0, 15.0
+          FROM generate_series(0, 27) AS d
+          ON CONFLICT (device_id, epoch_ts) DO NOTHING;
+          INSERT INTO telemetry_epochs (patient_id, device_id, epoch_ts, restlessness, temp_c, t_i95_min)
+          SELECT 'p-flag', 'dev-flag',
+                 '2026-01-01 22:00:00+06'::timestamptz + make_interval(days => d),
+                 CASE WHEN d < 14 THEN 1.0 ELSE 1.0 + (d - 13) * 0.8 END, 28.0, 15.0
+          FROM generate_series(0, 27) AS d
+          ON CONFLICT (device_id, epoch_ts) DO NOTHING;
+          INSERT INTO telemetry_epochs (patient_id, device_id, epoch_ts, restlessness, temp_c, t_i95_min)
+          SELECT 'p-short', 'dev-short',
+                 '2026-01-01 22:00:00+06'::timestamptz + make_interval(days => d),
+                 1.0, 28.0, 15.0
+          FROM generate_series(0, 4) AS d
+          ON CONFLICT (device_id, epoch_ts) DO NOTHING;
+          INSERT INTO safety_incidents (
+            incident_id, event_id, tenant_id, patient_id, severity, policy_hash, created_at
+          )
+          SELECT 'night-flag-' || d, 'night-flag-event-' || d, 't1', 'p-flag', 'P1', 'sha256:ci',
+                 '2026-01-01 22:00:00+06'::timestamptz + make_interval(days => d)
+          FROM generate_series(14, 27) AS d
+          ON CONFLICT (incident_id) DO NOTHING;
+          SQL
+      - name: Nightly restlessness summary end to end
+        run: python scripts/ci_nightly_summary.py
       - name: Save the stack log
         if: always()
         run: |

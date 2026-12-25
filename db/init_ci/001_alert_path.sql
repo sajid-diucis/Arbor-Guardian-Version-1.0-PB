@@ -43,3 +43,15 @@ CREATE TABLE IF NOT EXISTS incident_records (
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS telemetry_epochs (
+    patient_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    epoch_ts TIMESTAMPTZ NOT NULL,
+    restlessness DOUBLE PRECISION NOT NULL DEFAULT 0,
+    temp_c DOUBLE PRECISION NOT NULL DEFAULT 0,
+    t_i95_min DOUBLE PRECISION NOT NULL DEFAULT 15,
+    seq_no BIGINT,
+    payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    PRIMARY KEY (device_id, epoch_ts)
+);
