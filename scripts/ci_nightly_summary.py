@@ -44,6 +44,9 @@ def main() -> None:
             stable["brief"]["art50_disclosure"] == ART50_DISCLOSURE,
             f"stable art50: {stable}",
         )
+        require(stable["messages"]["severity"] == "P4", f"stable messages: {stable}")
+        require(stable["messages"]["nudge"] is None, f"stable nudge: {stable}")
+        require(stable["messages"]["drift_brief"] is None, f"stable drift: {stable}")
 
         drift = summarize(client, "p-drift")
         require(drift["code"] == "NIGHTLY_RESTLESSNESS_P4_BRIEF", f"drift: {drift}")
@@ -55,6 +58,34 @@ def main() -> None:
             drift["brief"]["art50_disclosure"] == ART50_DISCLOSURE,
             f"drift art50: {drift}",
         )
+        require(drift["messages"]["severity"] == "P4", f"drift messages: {drift}")
+        require(
+            drift["messages"]["nudge"]["kind"] == "CHECK_IN",
+            f"drift nudge: {drift}",
+        )
+        require(
+            drift["messages"]["drift_brief"]["sensor_keys"] == ["restlessness_idx"],
+            f"drift sensor keys: {drift}",
+        )
+
+        replay = client.post(f"{BASE_URL}/api/v1/graph/replay")
+        require(replay.status_code == 200, f"replay status {replay.status_code}: {replay.text}")
+        require(
+            replay.json()["rebuilt_from"] == "event_records",
+            f"replay source: {replay.text}",
+        )
+        draft = client.post(
+            f"{BASE_URL}/api/v1/graph/drafts/p-night", json={"text": "model suggestion"}
+        )
+        require(draft.status_code == 200, f"draft status {draft.status_code}: {draft.text}")
+        note_id = draft.json()["note_id"]
+        require(draft.json()["confirmed_by_human"] is False, f"draft: {draft.text}")
+        confirmed = client.post(
+            f"{BASE_URL}/api/v1/graph/drafts/{note_id}/confirm",
+            json={"confirmed_by": "ci-nurse"},
+        )
+        require(confirmed.status_code == 200, f"confirm {confirmed.status_code}: {confirmed.text}")
+        require(confirmed.json()["confirmed_by_human"] is True, f"confirm: {confirmed.text}")
 
         flagged = summarize(client, "p-flag")
         require(flagged["skipped_flagged"] == 14, f"flagged: {flagged}")
@@ -68,6 +99,7 @@ def main() -> None:
         require(revoked.status_code == 200, f"revoke: {revoked.text}")
         blocked = summarize(client, "p-night")
         require(blocked["suppressed"] is True, f"blocked: {blocked}")
+        require(blocked["messages"] is None, f"blocked messages: {blocked}")
         require(blocked["brief"] is None, f"blocked brief: {blocked}")
         require(
             blocked["reason"] == "SUPPRESSED_PROFILING_OPT_OUT",
