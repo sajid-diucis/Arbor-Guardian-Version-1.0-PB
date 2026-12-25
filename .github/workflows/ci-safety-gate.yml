@@ -94,6 +94,8 @@ jobs:
       - uses: actions/checkout@v4
       - run: g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_edge_safety_invariants.cpp -o /tmp/test_edge
       - run: /tmp/test_edge
+      - run: g++ -std=c++17 -O2 -Wall -Werror -I. firmware/tests/test_wifi_learning_loop.cpp -o /tmp/test_wifi
+      - run: /tmp/test_wifi
       - run: g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_wristband_sos.cpp -o /tmp/test_wristband_sos
       - run: /tmp/test_wristband_sos
       - run: gcc -std=c11 -ffreestanding -fno-builtin -Wall -Wextra -Werror -I firmware/tests/zephyr_stubs -I firmware/nrf52840_wristband/include -c firmware/nrf52840_wristband/src/main.c -o /tmp/wristband_main.o

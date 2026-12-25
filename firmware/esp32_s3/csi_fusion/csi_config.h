@@ -51,6 +51,12 @@ constexpr float kP1BedExitFloorMinutes = 18.0f;
 
 constexpr std::size_t kEmbeddingDim = 64;
 
+// Wi-Fi learning loop: wristband + bed labels train a bounded labeled-prototype
+// classifier. Low cosine confidence or a thin margin answers "unknown".
+constexpr std::uint8_t MAX_WIFI_LABELS = 8;
+constexpr float WIFI_UNKNOWN_CONFIDENCE = 0.5f;
+constexpr float WIFI_UNKNOWN_MARGIN = 0.05f;
+
 static_assert(kCsiSubcarrierCount == kEmbeddingDim,
               "CSI subcarrier count must equal the prototype embedding dimension");
 static_assert(kCsiHistoryFrames * kCsiSubcarrierCount * sizeof(float) <= 40 * 1024,
