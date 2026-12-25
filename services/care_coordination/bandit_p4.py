@@ -102,7 +102,7 @@ class ContextualBanditP4:
         best_slot = slots[0]
         best_score = float("-inf")
         for slot in slots:
-            score = self._arm_scores[f"{prefix}{slot.replace(':', '')}"]
+            score = self._arm_scores[f"{prefix}{slot.split(':')[0]}"]
             if score > best_score:
                 best_score = score
                 best_slot = slot
@@ -122,11 +122,12 @@ class ContextualBanditP4:
         self._require_p4(context)
         self._validate_action(action.category, action.value)
         reward = min(1.0, max(-1.0, float(reward)))
-        key = (
-            f"{action.category}_{action.value.replace(':', '')}"
-            if action.category == "digest_time"
-            else f"{action.category}_{action.value}"
-        )
+        if action.category == "digest_time":
+            key = f"digest_time_{action.value.split(':')[0]}"
+        elif action.category == "ux_tone":
+            key = f"ux_{action.value}"
+        else:
+            key = f"{action.category}_{action.value}"
         if key not in self._arm_scores:
             raise BanditScopeError(f"bandit arm is not tracked: {key}")
         self._arm_scores[key] += 0.05 * (reward - self._arm_scores[key])

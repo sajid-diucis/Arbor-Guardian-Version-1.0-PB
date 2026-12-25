@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from .scope import ensure_p4
+
 NudgeKind = Literal["HYDRATION", "CHECK_IN", "MEDICATION_ADHERENCE", "APPOINTMENT_FOLLOWUP"]
 
 _NUDGE_BN: dict[str, str] = {
@@ -29,7 +31,8 @@ class CareNudge:
     non_diagnostic_disclaimer: bool = True
 
 
-def render_nudge(kind: NudgeKind, locale: str = "bn") -> CareNudge:
+def render_nudge(kind: NudgeKind, locale: str = "bn", *, severity: str = "P4") -> CareNudge:
+    ensure_p4(severity)
     if kind not in _NUDGE_BN:
         raise ValueError(f"unsupported care nudge kind: {kind}")
     if locale not in ("bn", "en"):

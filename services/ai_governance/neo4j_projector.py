@@ -18,6 +18,9 @@ def _driver_session(driver: Any) -> Any:
 class Neo4jProjector:
     """Track-A idempotent replay and Track-B human-confirmed caregiver drafts."""
 
+    def __init__(self) -> None:
+        self._memory_drafts: dict[str, dict[str, Any]] = {}
+
     async def replay_track_a(self, pg_pool: Any, neo4j_driver: Any | None = None) -> dict[str, int]:
         stats = {"patients": 0, "devices": 0, "incidents": 0, "caregiver_tiers": 0}
         if pg_pool is None:
@@ -25,12 +28,16 @@ class Neo4jProjector:
 
         async with pg_pool.acquire() as conn:
             telemetry_rows = await conn.fetch(
-                "SELECT DISTINCT patient_id, device_id FROM telemetry_epochs"
+                "SELECT DISTINCT patient_id, device_id FROM telemetry_epochs "
+                "ORDER BY patient_id, device_id"
             )
             incident_rows = await conn.fetch(
-                "SELECT patient_id, incident_id, severity FROM safety_incidents"
+                "SELECT patient_id, incident_id, severity FROM safety_incidents "
+                "ORDER BY patient_id, incident_id"
             )
-            caregiver_rows = await conn.fetch("SELECT patient_id, tier FROM caregiver_roster")
+            caregiver_rows = await conn.fetch(
+                "SELECT patient_id, tier FROM caregiver_roster ORDER BY patient_id, tier"
+            )
 
         session = _driver_session(neo4j_driver)
         if session is None:
@@ -65,7 +72,7 @@ class Neo4jProjector:
                     """
                     MERGE (p:Patient {patient_id: $patient_id})
                     MERGE (i:Incident {incident_id: $incident_id})
-                    SET i.severity = $severity
+                    SET i.severity = $severity, i.source = event_record
                     MERGE (p)-[r:EXPERIENCED]->(i)
                     """,
                     patient_id=patient_id,
@@ -106,6 +113,7 @@ class Neo4jProjector:
                         note_id: $note_id,
                         text: $text,
                         confirmed_by_human: false,
+                        source: model_suggestion,
                         created_at: $created_at
                     })
                     MERGE (p)-[r:HAS_DRAFT]->(n)
@@ -115,9 +123,51 @@ class Neo4jProjector:
                     text=text,
                     created_at=created_at,
                 )
-        return {
+        draft = {
             "note_id": note_id,
             "patient_id": patient_id,
+            "text": text,
             "confirmed_by_human": False,
+            "source": "model_suggestion",
             "created_at": created_at,
         }
+        self._memory_drafts[note_id] = dict(draft)
+        return draft
+
+    def confirm_track_b_note(
+        self,
+        neo4j_driver: Any | None,
+        note_id: str,
+        confirmed_by: str,
+    ) -> dict[str, Any]:
+        """Only an explicit human confirmation promotes a model-suggestion draft."""
+        if not confirmed_by.strip():
+            raise ValueError("confirmed_by must name the confirming person")
+        draft = self._memory_drafts.get(note_id)
+        session = _driver_session(neo4j_driver)
+        if draft is None and session is None:
+            raise KeyError(note_id)
+        confirmed_at = _now_iso()
+        if session is not None:
+            with session:
+                session.run(
+                    """
+                    MATCH (n:CaregiverDraft {note_id: $note_id})
+                    SET n.confirmed_by_human = true,
+                        n.confirmed_by = $confirmed_by,
+                        n.confirmed_at = $confirmed_at
+                    """,
+                    note_id=note_id,
+                    confirmed_by=confirmed_by,
+                    confirmed_at=confirmed_at,
+                )
+        confirmed = {
+            "note_id": note_id,
+            "confirmed_by_human": True,
+            "confirmed_by": confirmed_by,
+            "confirmed_at": confirmed_at,
+        }
+        if draft is not None:
+            draft.update(confirmed)
+            return dict(draft)
+        return confirmed

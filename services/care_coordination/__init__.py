@@ -2,4 +2,12 @@
 
 from __future__ import annotations
 
-__all__ = ["bandit_p4", "drift_formatter", "nudges", "appointment", "bedside_voice_state"]
+__all__ = [
+    "bandit_p4",
+    "drift_formatter",
+    "nudges",
+    "appointment",
+    "bedside_voice_state",
+    "p4_path",
+    "scope",
+]

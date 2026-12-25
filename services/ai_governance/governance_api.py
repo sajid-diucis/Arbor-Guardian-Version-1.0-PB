@@ -13,6 +13,7 @@ from typing import Any
 
 from fairness_audit import SubgroupFairnessAuditor
 from fastapi import FastAPI, HTTPException, Request
+from neo4j_projector import Neo4jProjector
 from pydantic import BaseModel
 
 _SERVICES_ROOT = Path(__file__).resolve().parents[1]
@@ -169,17 +170,27 @@ class ConsentRecordRequest(BaseModel):
     profiling_opt_out: bool = False
 
 
+class GraphDraftRequest(BaseModel):
+    text: str
+
+
+class GraphConfirmRequest(BaseModel):
+    confirmed_by: str
+
+
 def create_app(
     store: ConsentStore | None = None,
     auditor: SubgroupFairnessAuditor | None = None,
     audit: WormAuditLog | None = None,
     pg_pool: Any | None = None,
+    neo4j_driver: Any | None = None,
 ) -> FastAPI:
     store = store or ConsentStore()
     auditor = auditor or SubgroupFairnessAuditor()
     audit = audit or WormAuditLog("data/governance_worm_audit.jsonl")
     latest_fairness_report: dict[str, Any] = {}
     summarizer = NightlyRestlessnessSummary()
+    projector = Neo4jProjector()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -203,6 +214,8 @@ def create_app(
                 await pool.close()
 
     app = FastAPI(title="Arbor Guardian AI Governance", version="3.6.0", lifespan=lifespan)
+    app.state.neo4j_driver = neo4j_driver
+    app.state.projector = projector
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -224,7 +237,61 @@ def create_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return json.loads(json.dumps(asdict(result), default=str))
+        body = json.loads(json.dumps(asdict(result), default=str))
+        draft_note = None
+        if neo4j_driver is not None and result.brief is not None and not result.suppressed:
+            text = str(result.brief.get("summary_bn") or result.brief.get("summary_en") or "")
+            draft_note = projector.write_track_b_note(neo4j_driver, patient_id, text)
+            audit.append(
+                {
+                    "action": "GRAPH_DRAFT_CREATED",
+                    "patient_id": patient_id,
+                    "note_id": draft_note["note_id"],
+                    "source": "model_suggestion",
+                }
+            )
+        body["draft_note"] = draft_note
+        return body
+
+    @app.post("/api/v1/graph/replay")
+    async def graph_replay() -> dict[str, Any]:
+        pool = getattr(app.state, "pg_pool", None)
+        if pool is None:
+            raise HTTPException(status_code=503, detail="graph replay requires PostgreSQL")
+        stats = await projector.replay_track_a(pool, app.state.neo4j_driver)
+        return {"rebuilt_from": "event_records", "stats": stats}
+
+    @app.post("/api/v1/graph/drafts/{patient_id}")
+    async def graph_draft(patient_id: str, body: GraphDraftRequest) -> dict[str, Any]:
+        note = projector.write_track_b_note(app.state.neo4j_driver, patient_id, body.text)
+        audit.append(
+            {
+                "action": "GRAPH_DRAFT_CREATED",
+                "patient_id": patient_id,
+                "note_id": note["note_id"],
+                "source": "model_suggestion",
+            }
+        )
+        return note
+
+    @app.post("/api/v1/graph/drafts/{note_id}/confirm")
+    async def graph_confirm(note_id: str, body: GraphConfirmRequest) -> dict[str, Any]:
+        try:
+            note = projector.confirm_track_b_note(
+                app.state.neo4j_driver, note_id, body.confirmed_by
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="unknown draft note") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        audit.append(
+            {
+                "action": "GRAPH_DRAFT_CONFIRMED",
+                "note_id": note_id,
+                "confirmed_by": body.confirmed_by,
+            }
+        )
+        return note
 
     @app.post("/api/v1/consent/{patient_id}")
     async def record_consent(patient_id: str, body: ConsentRecordRequest) -> dict[str, Any]:
