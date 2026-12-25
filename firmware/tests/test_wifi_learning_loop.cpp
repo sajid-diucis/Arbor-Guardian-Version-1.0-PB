@@ -31,7 +31,6 @@ std::array<float, arbor::csi_fusion::kEmbeddingDim> label_vector(std::size_t lab
 int main() {
     using arbor::csi_fusion::EdgeAdaptation;
     using arbor::csi_fusion::kEmbeddingDim;
-    using arbor::csi_fusion::kMaxWifiLabels;
 
     EdgeAdaptation edge;
     constexpr std::size_t kNumLabels = 7;
@@ -59,7 +58,7 @@ int main() {
     check(!edge.predict(nullptr, predicted, confidence), "null embedding is unknown");
 
     const auto far = label_vector(0);
-    check(!edge.update_labeled_prototype(kMaxWifiLabels, far.data(), 0.02f),
+    check(!edge.update_labeled_prototype(EdgeAdaptation::kMaxWifiLabels, far.data(), 0.02f),
           "out-of-range label rejected");
 
     edge.set_episode_active(true);

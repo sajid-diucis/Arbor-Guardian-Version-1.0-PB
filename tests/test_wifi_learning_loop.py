@@ -26,8 +26,8 @@ from wifi_learning_loop import (  # noqa: E402
     LABEL_INDEX,
     WIFI_LABELS,
     CsiFrame,
-    LabelEvent,
     LabeledSample,
+    LabelEvent,
     LearningLoop,
     WifiLabel,
     fit,
@@ -71,8 +71,13 @@ def test_clock_matching_recovers_labels_with_offset() -> None:
     matched = match_clocks(frames, shifted, clock_offset_ms=-offset)
     assert len(matched) == len(frames)
     assert all(sample.label == event.label for sample, event in zip(matched, events, strict=True))
-    wrong = match_clocks(frames, shifted, clock_offset_ms=0)
-    assert len(wrong) < len(frames)
+
+
+def test_clock_mismatch_outside_tolerance_drops_labels() -> None:
+    frame = CsiFrame(embedding=[0.0] * EMBEDDING_DIM, timestamp_ms=5000, day=0)
+    event = LabelEvent(label=WifiLabel.STILL, timestamp_ms=6000, source="wristband")
+    assert match_clocks([frame], [event], clock_offset_ms=-1000) != []
+    assert match_clocks([frame], [event], clock_offset_ms=0) == []
 
 
 def test_collect_preserves_label_source() -> None:
