@@ -1,0 +1,89 @@
+{
+  "simulated": true,
+  "real_model_ran": false,
+  "assumptions": {
+    "label": "simulated",
+    "seed": 20261225,
+    "people": 1000,
+    "normal_nights_per_person": 30,
+    "emergency_nights": 1000,
+    "night_window": "21:00-07:00 (600 min), 1-minute telemetry epochs",
+    "bathroom_trips_per_night": "Poisson(mean=1.0)",
+    "trip_duration_min": "lognormal(median=6.0, sigma=0.5), capped at 120 min",
+    "p2_check_answer": "answered with p=0.90 exactly 1 minute after the voice check",
+    "learning": "LearnedBathroomTime over the last 28 trips (>=14 trips, clamped 8-30 min)",
+    "escalation": "PolicyEngine P1 when dt > max(T_i95+5, 18) min and check unanswered",
+    "emergency_mix": {
+      "wristband_sos": 0.2,
+      "fall_impact_stillness": 0.3,
+      "incapacitation": 0.5
+    },
+    "emergency_setting": "all emergencies happen out of bed during a bathroom absence",
+    "emergency_learning": "T_i95 trained on 30 simulated normal nights per person before the emergency night",
+    "internet_up_probability": 0.9,
+    "internet_contact_success": 0.97,
+    "internet_contact_delay_min": "lognormal(median=1.0, sigma=0.6)",
+    "gsm_contact_success": 0.9,
+    "gsm_contact_delay_min": "lognormal(median=3.0, sigma=0.5), from alert time",
+    "fixed_timer_arm": "absence-only timer; no sensors, no voice check; same internet contact model",
+    "arbor_internet_only": "learned window + P2 voice check + escalation; no GSM fallback",
+    "arbor_full": "internet-only plus GSM failover when the internet path fails",
+    "not_tuned": "parameters fixed before the first run; no post-hoc adjustment"
+  },
+  "decision_functions": [
+    "services/gateway_stage1/policy_engine.py::PolicyEngine.classify",
+    "services/gateway_stage1/bathroom_time.py::LearnedBathroomTime"
+  ],
+  "arms": {
+    "timer_10": {
+      "false_p1_per_person_per_night": 0.15173333333333336,
+      "false_p1_ci95": [
+        0.14733333333333334,
+        0.15586750000000002
+      ],
+      "emergency_contact_share": 0.889,
+      "minutes_to_contact_median": 11.028098237549964,
+      "minutes_to_contact_p95": 12.648099983876763
+    },
+    "timer_18": {
+      "false_p1_per_person_per_night": 0.0133,
+      "false_p1_ci95": [
+        0.012133333333333333,
+        0.014666666666666666
+      ],
+      "emergency_contact_share": 0.889,
+      "minutes_to_contact_median": 19.028098237549962,
+      "minutes_to_contact_p95": 20.648099983876765
+    },
+    "timer_30": {
+      "false_p1_per_person_per_night": 0.0006000000000000001,
+      "false_p1_ci95": [
+        0.0003333333333333334,
+        0.0009
+      ],
+      "emergency_contact_share": 0.889,
+      "minutes_to_contact_median": 31.028098237549962,
+      "minutes_to_contact_p95": 32.64809998387677
+    },
+    "arbor_internet_only": {
+      "false_p1_per_person_per_night": 0.0007333333333333333,
+      "false_p1_ci95": [
+        0.00043333333333333337,
+        0.0010666666666666667
+      ],
+      "emergency_contact_share": 0.889,
+      "minutes_to_contact_median": 5.781257561436838,
+      "minutes_to_contact_p95": 22.741287526145474
+    },
+    "arbor_full": {
+      "false_p1_per_person_per_night": 0.0007333333333333333,
+      "false_p1_ci95": [
+        0.00043333333333333337,
+        0.001066666666666667
+      ],
+      "emergency_contact_share": 0.989,
+      "minutes_to_contact_median": 19.256323394928923,
+      "minutes_to_contact_p95": 23.317283041282895
+    }
+  }
+}
