@@ -69,7 +69,7 @@ async def run_voice_report(
         dialect_hint=cast(DialectHint, dialect_hint),
         correlation_id=uuid.uuid4().hex,
         patient_id=patient_id,
-        audio_token="transient",
+        audio_token="transient",  # noqa: S106
     )
     decision = await pipeline.run(request, audio)
     if decision.status == "COMPLETED" and decision.response is not None:

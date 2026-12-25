@@ -20,12 +20,12 @@ sys.path.insert(0, str(ROOT / "services" / "gateway_stage1"))
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
-
-import services.care_pathway.main as main  # noqa: E402
 from stage1_worker import Stage1Worker  # noqa: E402
 from voice_asr_pipeline.router import VoiceASRPipeline  # noqa: E402
 from voice_asr_pipeline.schemas import VoiceASRRequest  # noqa: E402
 from voice_asr_pipeline.whisper_client import WhisperClient  # noqa: E402
+
+import services.care_pathway.main as main  # noqa: E402
 
 
 class FakeStore:
@@ -96,7 +96,7 @@ def make_request(consent: str = "ACTIVE", paused: bool = False) -> VoiceASRReque
         privacy_paused=paused,
         correlation_id="corr-1",
         patient_id="p1",
-        audio_token="transient",
+        audio_token="transient",  # noqa: S106
     )
 
 
