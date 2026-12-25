@@ -19,6 +19,7 @@ from ingestion_adapter import (  # noqa: E402
     IngestionAdapter,
     IngestionConfigError,
     IngestionSettings,
+    RedisConsentBackend,
     canonical_json,
 )
 
@@ -114,6 +115,107 @@ def harness() -> tuple[IngestionAdapter, FakeDedup, FakeConsent, FakePublisher, 
     return adapter, dedup, consent, publisher, private_pem
 
 
+class MemoryRedis:
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+        self.fail = False
+
+    async def get(self, key: str) -> bytes | None:
+        if self.fail:
+            raise RuntimeError("redis down")
+        value = self.data.get(key)
+        return value.encode("utf-8") if value is not None else None
+
+    async def set(self, key: str, value: str, nx: bool = False, ex: int | None = None) -> Any:
+        if nx and key in self.data:
+            return None
+        self.data[key] = value
+        return True
+
+
+class FakeConsentPool:
+    def __init__(self, status: str | None = None, *, fail: bool = False) -> None:
+        self.status = status
+        self.fail = fail
+        self.queries = 0
+
+    def acquire(self) -> Any:
+        pool = self
+
+        class Conn:
+            async def __aenter__(self) -> Conn:
+                return self
+
+            async def __aexit__(self, *_e: object) -> None:
+                return None
+
+            async def fetchrow(self, _query: str, *_a: object) -> Any:
+                pool.queries += 1
+                if pool.fail:
+                    raise RuntimeError("postgres down")
+                return {"consent_status": pool.status} if pool.status is not None else None
+
+        return Conn()
+
+
+class UnknownConsent:
+    async def status(self, patient_id: str) -> str:
+        return "UNKNOWN"
+
+
+async def test_redis_consent_missing_key_reads_postgres_and_caches() -> None:
+    redis = MemoryRedis()
+    pool = FakeConsentPool("ACTIVE")
+    backend = RedisConsentBackend(redis, pool)
+    assert await backend.status("p1") == "ACTIVE"
+    assert pool.queries == 1
+    assert redis.data.get("consent:p1") == "ACTIVE"
+
+
+async def test_redis_consent_missing_key_profiling_opt_out() -> None:
+    redis = MemoryRedis()
+    backend = RedisConsentBackend(redis, FakeConsentPool("PROFILING_OPT_OUT"))
+    assert await backend.status("p1") == "PROFILING_OPT_OUT"
+    assert redis.data.get("consent:p1") == "PROFILING_OPT_OUT"
+
+
+async def test_redis_consent_missing_key_revoked() -> None:
+    redis = MemoryRedis()
+    backend = RedisConsentBackend(redis, FakeConsentPool("REVOKED"))
+    assert await backend.status("p1") == "REVOKED"
+
+
+async def test_redis_consent_missing_key_unknown_when_no_row() -> None:
+    redis = MemoryRedis()
+    backend = RedisConsentBackend(redis, FakeConsentPool(None))
+    assert await backend.status("p1") == "UNKNOWN"
+
+
+async def test_redis_consent_both_stores_down_unknown() -> None:
+    redis = MemoryRedis()
+    redis.fail = True
+    backend = RedisConsentBackend(redis, FakeConsentPool("ACTIVE", fail=True))
+    assert await backend.status("p1") == "UNKNOWN"
+
+
+async def test_redis_consent_cache_is_refilled_under_30_seconds() -> None:
+    redis = MemoryRedis()
+    backend = RedisConsentBackend(redis, FakeConsentPool("ACTIVE"), ttl_s=30)
+    assert await backend.status("p1") == "ACTIVE"
+
+
+async def test_unknown_consent_blocks_routine_but_passes_acute(harness: Any) -> None:
+    adapter, _dedup, _consent, publisher, private_pem = harness
+    adapter.consent = UnknownConsent()
+    routine = base_payload()
+    result = await adapter.ingest(routine, sign_payload(private_pem, routine))
+    assert result.status_code == 200
+    assert result.body["suppressed"] is True
+    assert not publisher.published
+
+    acute = base_payload(event_id="evt-acute", severity="P1", event_type="sos")
+    result = await adapter.ingest(acute, sign_payload(private_pem, acute))
+    assert result.status_code == 202
 def test_ingest_mode_rejects_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INGEST_MODE", "BOGUS")
     with pytest.raises(IngestionConfigError):

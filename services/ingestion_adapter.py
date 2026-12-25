@@ -143,16 +143,25 @@ class RedisDedupStore:
 
 
 class RedisConsentBackend:
-    def __init__(self, client: Any) -> None:
+    """Redis cache in front of PostgreSQL consent, reusing common.consent.
+
+    PostgreSQL is the source of truth; a missing Redis key falls back to the
+    database and refills the cache for <=30 seconds. If neither store answers,
+    status is UNKNOWN so routine data is blocked below while acute events pass.
+    """
+
+    def __init__(self, client: Any, postgres_pool: Any | None = None, ttl_s: int = 30) -> None:
+        from common.consent import ConsentStore, normalize_status
+
         self.client = client
+        self._store = ConsentStore(client, postgres_pool, ttl_s=ttl_s)
+        self._normalize_status = normalize_status
 
     async def status(self, patient_id: str) -> str:
-        raw = await self.client.get(f"consent:{patient_id}")
-        if raw is None:
-            return "ACTIVE"
-        if isinstance(raw, (bytes, bytearray)):
-            return raw.decode("utf-8")
-        return str(raw)
+        try:
+            return self._normalize_status(await self._store.status(patient_id))
+        except Exception:
+            return "UNKNOWN"
 
 
 class MqttPublisher:
@@ -227,12 +236,19 @@ class IngestionAdapter:
 
         acute = self._is_acute(payload)
         privacy_paused = bool(payload.get("privacy_paused", False))
-        if not acute and (privacy_paused or consent_status == "PROFILING_OPT_OUT"):
+        if not acute and (
+            privacy_paused
+            or consent_status == "PROFILING_OPT_OUT"
+            or consent_status == "UNKNOWN"
+        ):
             return IngestResult(
                 200,
                 {
                     "suppressed": True,
-                    "reason": "privacy_paused or PROFILING_OPT_OUT suppresses routine telemetry",
+                    "reason": (
+                        "privacy_paused, PROFILING_OPT_OUT, or unknown consent "
+                        "suppresses routine telemetry"
+                    ),
                 },
             )
 
