@@ -134,6 +134,7 @@ class FakeConn:
             for index in range(night_count)
         ]
         self.consent = consent
+        self.executed: list[tuple[Any, ...]] = []
 
     async def fetch(self, query: str, *args: Any) -> list[dict[str, Any]]:
         if "telemetry_epochs" in query:
@@ -144,6 +145,7 @@ class FakeConn:
         return {"consent_status": self.consent}
 
     async def execute(self, query: str, *args: Any) -> str:
+        self.executed.append(args)
         return "UPDATE 1"
 
 
@@ -207,3 +209,18 @@ async def test_endpoint_revoked_consent_suppresses(tmp_path: Path) -> None:
     body = response.json()
     assert body["suppressed"] is True
     assert body["brief"] is None
+
+
+async def test_endpoint_revoke_writes_datetime_to_pg(tmp_path: Path) -> None:
+    pool = FakePool()
+    app = make_app(tmp_path, pool)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post("/api/v1/consent/p1/revoke")
+    assert response.status_code == 200
+    assert pool.conn.executed
+    args = pool.conn.executed[-1]
+    assert args[0] == "p1"
+    assert args[1] == "REVOKED"
+    assert isinstance(args[2], datetime)

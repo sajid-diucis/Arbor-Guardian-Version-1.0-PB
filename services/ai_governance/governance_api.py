@@ -114,11 +114,11 @@ class ConsentStore:
                         updated_at = EXCLUDED.updated_at
                     """,
                     patient_id,
-                    elder_consent_recorded_at,
-                    guardian_cosign_recorded_at,
+                    datetime.fromisoformat(elder_consent_recorded_at),
+                    datetime.fromisoformat(guardian_cosign_recorded_at),
                     CONSENT_ACTIVE,
                     profiling_opt_out,
-                    _now_iso(),
+                    datetime.now(UTC),
                 )
         return {
             "patient_id": patient_id,
@@ -141,7 +141,7 @@ class ConsentStore:
                     """,
                     patient_id,
                     CONSENT_REVOKED,
-                    _now_iso(),
+                    datetime.now(UTC),
                 )
         return {"patient_id": patient_id, "consent_status": CONSENT_REVOKED}
 
