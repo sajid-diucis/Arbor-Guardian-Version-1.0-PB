@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+from common.model_usage import AnswerCache, TokenUsageRecorder, run_cached_model_call
 
 from medgemma_pipeline.boundary_guard import BoundaryGuard, GuardResult
 from medgemma_pipeline.fallback_templates import PROVENANCE_TAG_FALLBACK, render_brief
@@ -42,6 +45,8 @@ class MedGemmaPipeline:
         boundary_guard: BoundaryGuard | None = None,
         phi_scrubber: BanglaEnglishPhiScrubber | None = None,
         prompt_registry: PromptRegistry | None = None,
+        usage_recorder: TokenUsageRecorder | None = None,
+        answer_cache: AnswerCache | None = None,
     ) -> None:
         self.model_id = model_id
         self.adapter_version = adapter_version
@@ -51,6 +56,8 @@ class MedGemmaPipeline:
         self.prompt_registry = prompt_registry or PromptRegistry()
         self.prompt_registry.verify_or_raise()
         self.brief_json_schema = self.prompt_registry.load_json_schema(TASK_P4_BRIEF)
+        self.usage_recorder = usage_recorder
+        self.answer_cache = answer_cache
 
     def _build_prompt(self, request: MedGemmaBriefRequest) -> str:
         context = {
@@ -64,6 +71,38 @@ class MedGemmaPipeline:
     def _input_guard(self, prompt: str) -> GuardResult:
         scrubbed = self.phi_scrubber.scrub(prompt)
         return self.boundary_guard.check_input(scrubbed.text)
+
+    def _evidence(self, request: MedGemmaBriefRequest) -> dict[str, Any]:
+        return {
+            "z_score": request.z_score,
+            "cusum_value": request.cusum_value,
+            "t_i95_minutes": request.t_i95_minutes,
+            "heat_tier": request.heat_tier,
+            "locale": request.locale,
+        }
+
+    def _record_template(
+        self,
+        request: MedGemmaBriefRequest,
+        prompt: str,
+        response: MedGemmaBriefResponse,
+        reason: str,
+    ) -> None:
+        recorder = self.usage_recorder or TokenUsageRecorder()
+        recorder.record(
+            service="medgemma_pipeline",
+            model=self.model_id,
+            prompt_version=self.prompt_registry.prompt_version(TASK_P4_BRIEF),
+            evidence=self._evidence(request),
+            input_text=prompt,
+            output_text=json.dumps(
+                {"summary_en": response.summary_en, "summary_bn": response.summary_bn},
+                ensure_ascii=False,
+            ),
+            latency_ms=response.latency_ms,
+            template_used=True,
+            error=reason,
+        )
 
     def _fallback(
         self,
@@ -97,26 +136,46 @@ class MedGemmaPipeline:
         input_result = self._input_guard(prompt)
         if not input_result.allowed:
             latency_ms = (time.monotonic() - started) * 1000.0
+            response = self._fallback(request, input_result.reason, latency_ms, False)
+            self._record_template(request, prompt, response, input_result.reason)
             return PipelineResult(
-                response=self._fallback(request, input_result.reason, latency_ms, False),
+                response=response,
                 suppressed=False,
                 reason=input_result.reason,
             )
 
         if self.client is None:
             latency_ms = (time.monotonic() - started) * 1000.0
+            response = self._fallback(request, "client_unconfigured", latency_ms, True)
+            self._record_template(request, prompt, response, "client_unconfigured")
             return PipelineResult(
-                response=self._fallback(request, "client_unconfigured", latency_ms, True),
+                response=response,
                 suppressed=False,
                 reason="client_unconfigured",
             )
 
+        async def _call() -> tuple[str, dict[str, Any] | None]:
+            produced = await self.client.generate(prompt, self.brief_json_schema)  # type: ignore[union-attr]
+            return json.dumps(produced, ensure_ascii=False), None
+
         try:
-            generated = await self.client.generate(prompt, self.brief_json_schema)
+            outcome = await run_cached_model_call(
+                service="medgemma_pipeline",
+                model=self.model_id,
+                prompt_version=self.prompt_registry.prompt_version(TASK_P4_BRIEF),
+                evidence=self._evidence(request),
+                input_text=prompt,
+                call=_call,
+                recorder=self.usage_recorder or TokenUsageRecorder(),
+                cache=self.answer_cache,
+            )
+            generated = json.loads(outcome.output)
         except Exception as exc:  # noqa: BLE001 - fallback must swallow transport/parsing errors
             latency_ms = (time.monotonic() - started) * 1000.0
+            response = self._fallback(request, type(exc).__name__, latency_ms, True)
+            self._record_template(request, prompt, response, type(exc).__name__)
             return PipelineResult(
-                response=self._fallback(request, type(exc).__name__, latency_ms, True),
+                response=response,
                 suppressed=False,
                 reason=type(exc).__name__,
             )
@@ -125,8 +184,10 @@ class MedGemmaPipeline:
         summary_bn = str(generated.get("summary_bn", "")).strip()
         if not summary_en or not summary_bn:
             latency_ms = (time.monotonic() - started) * 1000.0
+            response = self._fallback(request, "empty_generation", latency_ms, True)
+            self._record_template(request, prompt, response, "empty_generation")
             return PipelineResult(
-                response=self._fallback(request, "empty_generation", latency_ms, True),
+                response=response,
                 suppressed=False,
                 reason="empty_generation",
             )
@@ -135,8 +196,10 @@ class MedGemmaPipeline:
         output_result = self.boundary_guard.check_output(combined)
         latency_ms = (time.monotonic() - started) * 1000.0
         if not output_result.allowed:
+            response = self._fallback(request, output_result.reason, latency_ms, False)
+            self._record_template(request, prompt, response, output_result.reason)
             return PipelineResult(
-                response=self._fallback(request, output_result.reason, latency_ms, False),
+                response=response,
                 suppressed=False,
                 reason=output_result.reason,
             )
