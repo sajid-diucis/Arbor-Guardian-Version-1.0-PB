@@ -108,6 +108,21 @@ _SCHEMA = (
 def _now() -> datetime:
     return datetime.now(UTC)
 
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {key: _json_safe(val) for key, val in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(val) for val in value]
+    return value
+
+
+def _row(row: asyncpg.Record | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return _json_safe(dict(row))
+
 
 class CarePathwayStore:
     def __init__(self, pool: asyncpg.Pool) -> None:
@@ -204,7 +219,7 @@ class CarePathwayStore:
             row = await conn.fetchrow(
                 "SELECT * FROM safety_incidents WHERE incident_id = $1", incident_id
             )
-        return dict(row) if row else None
+        return _row(row)
 
     async def get_intake(self, intake_id: str) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:
@@ -213,7 +228,7 @@ class CarePathwayStore:
             )
         if not row:
             return None
-        item = dict(row)
+        item = _row(row) or {}
         item["contacts"] = item.get("contacts") or []
         return item
 
@@ -223,7 +238,7 @@ class CarePathwayStore:
                 "SELECT * FROM incident_records WHERE patient_id = $1 ORDER BY occurred_at ASC",
                 patient_id,
             )
-        return [dict(row) for row in rows]
+        return [_json_safe(dict(row)) for row in rows]
 
     async def record_event(
         self,
@@ -250,7 +265,7 @@ class CarePathwayStore:
                 kind,
                 json.dumps(payload, ensure_ascii=False),
             )
-        return dict(row) if row else {}
+        return _row(row) or {}
 
     async def create_referral_note(
         self,
@@ -291,7 +306,7 @@ class CarePathwayStore:
     async def get_note(self, note_id: str) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow("SELECT * FROM referral_notes WHERE note_id = $1", note_id)
-        return dict(row) if row else None
+        return _row(row)
 
     async def approve_note(self, note_id: str, approved_by: str) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:
@@ -312,14 +327,14 @@ class CarePathwayStore:
             row = await conn.fetchrow(
                 "SELECT * FROM referral_approvals WHERE note_id = $1", note_id
             )
-        return dict(row) if row else None
+        return _row(row)
 
     async def get_approval(self, note_id: str) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(
                 "SELECT * FROM referral_approvals WHERE note_id = $1", note_id
             )
-        return dict(row) if row else None
+        return _row(row)
 
     async def latest_level(self, patient_id: str) -> dict[str, Any] | None:
         async with self.pool.acquire() as conn:
@@ -327,7 +342,7 @@ class CarePathwayStore:
                 "SELECT * FROM care_levels WHERE patient_id = $1 ORDER BY recorded_at DESC LIMIT 1",
                 patient_id,
             )
-        return dict(row) if row else None
+        return _row(row)
 
     async def due_intakes(self, due_minutes: int) -> list[dict[str, Any]]:
         async with self.pool.acquire() as conn:
@@ -341,7 +356,7 @@ class CarePathwayStore:
                 """,
                 due_minutes,
             )
-        return [dict(row) for row in rows]
+        return [_json_safe(dict(row)) for row in rows]
 
     async def create_outcome(
         self,
