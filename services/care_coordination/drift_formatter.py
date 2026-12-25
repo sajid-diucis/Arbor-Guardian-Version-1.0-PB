@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .scope import ensure_p4
+
 ART50_DISCLOSURE = "AI-generated wellness summary — not a medical diagnosis"
 
 _SENSOR_LABELS_BN = {
@@ -48,8 +50,10 @@ def render_drift_brief(
     *,
     heat_tier: str = "NO_ADVISORY",
     sensor_conflict: bool = False,
+    severity: str = "P4",
 ) -> DriftBrief:
     """Citation-backed, non-diagnostic drift awareness using real sensor keys only."""
+    ensure_p4(severity)
     en_lines: list[str] = []
     bn_lines: list[str] = []
     keys: list[str] = []

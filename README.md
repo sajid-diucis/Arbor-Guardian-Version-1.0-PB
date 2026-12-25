@@ -66,6 +66,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | incident_evidence_mcp (read-only, server-fixed person, audited) | `services/event_explanation/incident_evidence_mcp.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
 | Confirmed-note hybrid search (pgvector + keyword, BGE-M3, best 4 of 10+10) | `services/event_explanation/note_search.py`, `services/event_explanation/note_indexer.py` | `tests/test_note_search.py`, `scripts/note_search_benchmark.py`, `.github/workflows/bge-m3-search.yml` |
 | Wi-Fi CSI learning loop (clock-aligned band/bed labels, unseen-day gate, drift retrain, advisory-only) | `firmware/esp32_s3/csi_fusion/edge_adaptation.h/.cpp`, `firmware/esp32_s3/csi_fusion/python_reference/csi_learning_ref.py` | `tests/test_csi_learning.py`, `firmware/tests/test_csi_learning.cpp` |
+| P4 message path (bandit + drift brief + nudges, P1/P2 fail closed) and record-rebuilt graph with human-confirmed drafts | `services/care_coordination/p4_path.py`, `services/ai_governance/neo4j_projector.py`, `services/ai_governance/governance_api.py` | `tests/test_p4_path_and_graph.py` |
 | Model-call token usage + Redis answer reuse (evidence + prompt version + model key) | `services/common/model_usage.py`, `scripts/token_usage_report.py` | `tests/test_token_usage.py` |
 
 ## Operational & Ethical Boundaries

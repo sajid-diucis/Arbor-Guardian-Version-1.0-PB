@@ -15,6 +15,8 @@ if str(_STAGE1_ROOT) not in sys.path:
     sys.path.insert(0, str(_STAGE1_ROOT))
 
 from bayesian_model import HierarchicalBayesianModel, NightlyCUSUM  # noqa: E402
+from care_coordination.drift_formatter import DriftObservation  # noqa: E402
+from care_coordination.p4_path import P4MessageCoordinator  # noqa: E402
 from medgemma_pipeline.schemas import MedGemmaBriefRequest  # noqa: E402
 from medgemma_pipeline.service import MedGemmaPipeline  # noqa: E402
 
@@ -51,6 +53,7 @@ class NightlySummaryResult:
     suppressed: bool
     reason: str
     brief: dict[str, Any] | None = field(default=None)
+    messages: dict[str, Any] | None = field(default=None)
 
 
 def _covariates(night: SavedNight) -> dict[str, Any]:
@@ -71,9 +74,14 @@ class NightlyRestlessnessSummary:
     MedGemmaPipeline and never produces an alert or medical advice.
     """
 
-    def __init__(self, pipeline: MedGemmaPipeline | None = None) -> None:
+    def __init__(
+        self,
+        pipeline: MedGemmaPipeline | None = None,
+        coordinator: P4MessageCoordinator | None = None,
+    ) -> None:
         self.pipeline = pipeline or MedGemmaPipeline()
         self.template_pipeline = MedGemmaPipeline(client=None)
+        self.coordinator = coordinator or P4MessageCoordinator()
 
     async def run(
         self,
@@ -138,6 +146,15 @@ class NightlyRestlessnessSummary:
             "" if triggered or outcome.suppressed else REASON_NO_IMPORTANT_CHANGE
         )
         brief = outcome.response.model_dump() if outcome.response is not None else None
+        messages: dict[str, Any] | None = None
+        if not outcome.suppressed:
+            messages = self._compose_messages(
+                patient_id,
+                ordered,
+                triggered=triggered,
+                locale=locale,
+                heat_tier=heat_tier,
+            )
         return NightlySummaryResult(
             patient_id=patient_id,
             severity=SEVERITY_P4,
@@ -150,7 +167,55 @@ class NightlyRestlessnessSummary:
             suppressed=outcome.suppressed,
             reason=reason_override or outcome.reason,
             brief=brief,
+            messages=messages,
         )
+
+    def _compose_messages(
+        self,
+        patient_id: str,
+        ordered: list[SavedNight],
+        *,
+        triggered: bool,
+        locale: str,
+        heat_tier: str,
+    ) -> dict[str, Any]:
+        baseline = [
+            night.restlessness
+            for night in ordered
+            if night.day < BASELINE_NIGHTS and not night.flagged
+        ]
+        recent = [
+            night.restlessness
+            for night in ordered
+            if night.day >= BASELINE_NIGHTS and not night.flagged
+        ]
+        observations: tuple[DriftObservation, ...] = ()
+        if triggered and baseline and recent:
+            baseline_mean = sum(baseline) / len(baseline)
+            current_mean = sum(recent) / len(recent)
+            direction = "stable"
+            if current_mean > baseline_mean * 1.05:
+                direction = "up"
+            elif current_mean < baseline_mean * 0.95:
+                direction = "down"
+            observations = (
+                DriftObservation(
+                    metric_key="restlessness_idx",
+                    baseline_mean=baseline_mean,
+                    current_mean=current_mean,
+                    direction=direction,
+                ),
+            )
+        bundle = self.coordinator.compose(
+            severity=SEVERITY_P4,
+            patient_id=patient_id,
+            observations=observations,
+            nudge_kind="CHECK_IN" if triggered else None,
+            locale_hint=locale,
+            hour_of_day=9,
+            heat_tier=heat_tier,
+        )
+        return bundle.to_dict()
 
 
 async def load_saved_nights(
