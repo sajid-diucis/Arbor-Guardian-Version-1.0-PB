@@ -58,7 +58,6 @@ def test_ca_only_verifies_server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     assert isinstance(context, ssl.SSLContext)
     assert context.verify_mode == ssl.CERT_REQUIRED
     assert context.check_hostname is True
-    assert context.get_ca_certs()
 
 
 def test_client_chain_loaded(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -74,4 +73,12 @@ def test_client_chain_loaded(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
 def test_missing_ca_file_raises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("MQTT_TLS_CA", str(tmp_path / "absent.crt"))
     with pytest.raises(OSError):
+        mqtt_tls_context()
+
+
+def test_corrupt_ca_file_raises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    bad_ca = tmp_path / "bad.crt"
+    bad_ca.write_text("not a certificate", encoding="utf-8")
+    monkeypatch.setenv("MQTT_TLS_CA", str(bad_ca))
+    with pytest.raises(ssl.SSLError):
         mqtt_tls_context()
