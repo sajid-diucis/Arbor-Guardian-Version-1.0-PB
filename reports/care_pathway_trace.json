@@ -1,0 +1,80 @@
+{
+  "simulated": true,
+  "steps": [
+    {
+      "step": "intake",
+      "record_id": "120c6b89-4697-4596-bc39-3b6c8cbc92b4",
+      "status": "ok"
+    },
+    {
+      "step": "triage",
+      "record_id": "df4f067f-a85e-438a-bdcc-5e9a52d0d215",
+      "result": "Offer a clinic visit"
+    },
+    {
+      "step": "event",
+      "source": "bed",
+      "kind": "left_bed",
+      "record_id": 133
+    },
+    {
+      "step": "event",
+      "source": "timer",
+      "kind": "P2_CHECK",
+      "record_id": 134
+    },
+    {
+      "step": "event",
+      "source": "voice",
+      "kind": "answer",
+      "record_id": 135
+    },
+    {
+      "step": "event",
+      "source": "timer",
+      "kind": "alert",
+      "record_id": 136
+    },
+    {
+      "step": "event",
+      "source": "cloud",
+      "kind": "contact",
+      "record_id": 137
+    },
+    {
+      "step": "event",
+      "source": "reply",
+      "kind": "reply",
+      "record_id": 138
+    },
+    {
+      "step": "level",
+      "record_id": "c44dff56-7499-4770-ac9d-9b00e7539d7f",
+      "severity": "P1"
+    },
+    {
+      "step": "referral-note",
+      "record_id": "ebd14190-ceb2-4647-8b11-bd8bf180e283"
+    },
+    {
+      "step": "approval",
+      "record_id": "ebd14190-ceb2-4647-8b11-bd8bf180e283",
+      "status": "ok"
+    },
+    {
+      "step": "send",
+      "fhir_path": "/srv/data/clinics/local-test-clinic/ebd14190-ceb2-4647-8b11-bd8bf180e283.json",
+      "clinic": "local-test-clinic"
+    },
+    {
+      "step": "fhir-file",
+      "bytes": 7246,
+      "status": "ok"
+    },
+    {
+      "step": "outcome",
+      "record_id": "a74d29ff-9b0e-4535-92e0-695d59fe2b60",
+      "status": "ok"
+    }
+  ]
+}

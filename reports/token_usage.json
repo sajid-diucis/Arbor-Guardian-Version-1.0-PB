@@ -1,0 +1,18 @@
+{
+  "generated_at": "2026-12-25T16:45:02.045357+00:00",
+  "log_path": "data/token_usage.jsonl",
+  "real_model_ran": false,
+  "totals": {
+    "calls": 0,
+    "real_model_calls": 0,
+    "cache_hits": 0,
+    "template_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "reused_tokens": 0,
+    "latency_ms": 0
+  },
+  "by_service": {},
+  "by_model": {},
+  "calls": []
+}

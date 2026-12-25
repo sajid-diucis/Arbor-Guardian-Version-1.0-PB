@@ -1,0 +1,80 @@
+{
+  "simulated": true,
+  "embedder": "fake-hash-v1",
+  "notes_indexed": 12,
+  "queries": 6,
+  "hits_at_4": 6,
+  "hit_rate": 1.0,
+  "per_query": [
+    {
+      "query": "বাথরুমে যাওয়া",
+      "target": "bn_bathroom",
+      "hit": true,
+      "top4": [
+        "3a1c88c6-676c-57c2-95d3-7286deb6b834",
+        "088a237b-291c-514a-a816-dd869e888249",
+        "d7dad396-8352-5e92-a28a-71e8025e5165",
+        "1a6968b5-0906-5e71-a649-bc0582868c0e"
+      ]
+    },
+    {
+      "query": "হাঁটার লাঠি",
+      "target": "bn_stick",
+      "hit": true,
+      "top4": [
+        "d7dad396-8352-5e92-a28a-71e8025e5165",
+        "bba3e9ad-acc3-486f-b886-334065fc9f77",
+        "1a6968b5-0906-5e71-a649-bc0582868c0e",
+        "3a814f51-a109-532f-8ce3-f9a2e2e0b31f"
+      ]
+    },
+    {
+      "query": "জ্বর কমা",
+      "target": "bn_fever",
+      "hit": true,
+      "top4": [
+        "1a6968b5-0906-5e71-a649-bc0582868c0e",
+        "85380a8c-75d8-5e6f-97be-d87a4e53aa1e",
+        "bb2534f6-bafd-5871-8d14-876d3fa441a6",
+        "d7dad396-8352-5e92-a28a-71e8025e5165"
+      ]
+    },
+    {
+      "query": "bed exit",
+      "target": "en_bedexit",
+      "hit": true,
+      "top4": [
+        "009fd478-5efb-5a12-8b6e-a4c1aec4a0e5",
+        "bba3e9ad-acc3-486f-b886-334065fc9f77",
+        "ebd14190-ceb2-4647-8b11-bd8bf180e283",
+        "1a6968b5-0906-5e71-a649-bc0582868c0e"
+      ]
+    },
+    {
+      "query": "fever",
+      "target": "en_fever",
+      "hit": true,
+      "top4": [
+        "1a6968b5-0906-5e71-a649-bc0582868c0e",
+        "85380a8c-75d8-5e6f-97be-d87a4e53aa1e",
+        "088a237b-291c-514a-a816-dd869e888249",
+        "d7dad396-8352-5e92-a28a-71e8025e5165"
+      ]
+    },
+    {
+      "query": "gardening gloves",
+      "target": "en_garden",
+      "hit": true,
+      "top4": [
+        "bb2534f6-bafd-5871-8d14-876d3fa441a6",
+        "bba3e9ad-acc3-486f-b886-334065fc9f77",
+        "088a237b-291c-514a-a816-dd869e888249",
+        "d7dad396-8352-5e92-a28a-71e8025e5165"
+      ]
+    }
+  ],
+  "person_isolation": true,
+  "erasure_removed_search_records": true,
+  "mcp_checked": true,
+  "decoy_note_id": "b27ec5c0-acc4-5f85-8921-793934579661"
+}

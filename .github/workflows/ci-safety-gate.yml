@@ -88,6 +88,13 @@ jobs:
       - run: pytest -v tests/test_token_usage.py
       - run: python scripts/token_usage_report.py --log data/token_usage.jsonl --out reports/token_usage.json
       - run: python -m json.tool reports/token_usage.json > /dev/null
+      - name: Upload token usage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: token-usage-report
+          path: reports/token_usage.json
+          if-no-files-found: warn
 
   edge-firmware:
     runs-on: ubuntu-latest
