@@ -1,0 +1,50 @@
+name: compose-check
+
+on:
+  push:
+    paths:
+      - docker-compose.yml
+      - docker-compose.dev.yml
+      - db/**
+      - services/**
+      - simulator/**
+      - scripts/ci_compose_check.py
+      - device_registry.json
+      - .github/workflows/compose-check.yml
+  pull_request:
+
+jobs:
+  explanation-failure-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]' -r services/cloud_fast_track/requirements.txt
+      - name: Alert still goes out when the explanation agent fails
+        run: pytest -q tests/test_post_alert_explanation.py
+
+  compose-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install aiomqtt cryptography httpx
+      - run: cp .env.example .env
+      - name: Start the stack and verify the automatic explanation path
+        run: python scripts/ci_compose_check.py
+      - name: Compose logs on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps
+          for svc in postgres ingestion gateway_stage1 gateway_safety_gate cloud_fast_track care_pathway event-explanation incident-evidence-mcp; do
+            echo "=== $svc ==="
+            docker compose -f docker-compose.yml logs "$svc" --no-color | tail -120
+          done
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker-compose.yml down -v
