@@ -59,6 +59,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | Bounded `T_i,95` Anti-Reward-Hacking Clamp | `services/gateway_stage1/reward_clamp.py` | `tests/test_v36_safety_invariants.py` |
 | Interactive Bedside 2-Way `P2_CHECK` Voice State | `services/care_coordination/bedside_voice_state.py` | `tests/test_v36_safety_invariants.py` |
 | Phase 2 Research Track (sEMG gate + CSI anchor) | `services/research_track/semg_gate.py`, `services/research_track/csi_anchor.py` | `tests/test_v36_safety_invariants.py` |
+| Response Coordination Agent (post-alert LangGraph loop, PostgreSQL state) | `services/response_coordination/agent.py`, `services/response_coordination/response_store.py`, `services/response_coordination/mcp_server.py` | `tests/test_response_coordination.py`, `scripts/ci_response_coordination.py` |
 | Event Explanation Agent (post-alert LangGraph, BN/EN, record-locked lines) | `services/event_explanation/explanation_agent.py`, `services/event_explanation/main.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
 | incident_evidence_mcp (read-only, server-fixed person, audited) | `services/event_explanation/incident_evidence_mcp.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
 

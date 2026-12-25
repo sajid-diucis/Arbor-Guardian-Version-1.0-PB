@@ -24,6 +24,7 @@ jobs:
           -r services/ai_governance/requirements.txt
           -r services/medgemma_pipeline/requirements.txt
           -r services/voice_asr_pipeline/requirements.txt
+          -r services/response_coordination/requirements.txt
           -r services/event_explanation/requirements.txt
       - run: ruff check app tests scripts services simulator ml firmware/esp32_s3/audio_adaptation/python_reference firmware/esp32_s3/csi_fusion/python_reference
       - run: mypy services/ simulator/ ml/ firmware/esp32_s3/audio_adaptation/python_reference/ firmware/esp32_s3/csi_fusion/python_reference/
@@ -229,6 +230,41 @@ jobs:
         with:
           name: care-pathway-trace
           path: reports/care_pathway_trace.json
+      - name: Start response coordination
+        run: |
+          docker compose -f docker-compose.ci.yml up -d --build response-coordination
+          for _ in {1..60}; do
+            python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=2)" && break
+            sleep 2
+          done
+          python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=2)"
+      - name: Seed approved contacts
+        run: |
+          docker compose -f docker-compose.ci.yml exec -T postgres psql -U postgres -d arbor -v ON_ERROR_STOP=1 <<SQL
+          INSERT INTO response_approved_contacts (patient_id, position, name, number, channel, approved)
+          VALUES ('p-r', 0, 'Rina', '+8801700000001', 'voice', TRUE),
+                 ('p-r', 1, 'Kamal', '+8801700000002', 'voice', TRUE)
+          ON CONFLICT (patient_id, position) DO NOTHING;
+          SQL
+      - name: Response coordination e2e with fake replies
+        run: python scripts/ci_response_coordination.py --phase main
+      - name: Restart response coordination and verify persistence
+        run: |
+          docker compose -f docker-compose.ci.yml restart response-coordination
+          for _ in {1..60}; do
+            python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=2)" && break
+            sleep 2
+          done
+          python scripts/ci_response_coordination.py --phase resume
+      - name: Check coordination acted once per action
+        run: |
+          logs=$(docker compose -f docker-compose.ci.yml logs response-coordination --no-color)
+          updates=$(printf '%s\n' "$logs" | grep -c "MOCK_RESPONSE update" || true)
+          contacts=$(printf '%s\n' "$logs" | grep -c "MOCK_RESPONSE contact" || true)
+          accounts=$(printf '%s\n' "$logs" | grep -c "MOCK_RESPONSE account" || true)
+          [ "$updates" = "1" ] || { echo "expected 1 update, got $updates"; exit 1; }
+          [ "$contacts" = "2" ] || { echo "expected 2 contacts, got $contacts"; exit 1; }
+          [ "$accounts" = "1" ] || { echo "expected 1 account, got $accounts"; exit 1; }
       - name: Start event explanation and incident evidence MCP
         run: >
           docker compose -f docker-compose.ci.yml up -d --build

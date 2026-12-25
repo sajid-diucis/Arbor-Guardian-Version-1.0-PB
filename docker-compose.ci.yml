@@ -150,6 +150,24 @@ services:
       mosquitto:
         condition: service_healthy
 
+  response-coordination:
+    build:
+      context: .
+      dockerfile: services/response_coordination/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      RESPONSE_TICK_S: "0.5"
+      PORT: "8004"
+    ports:
+      - "127.0.0.1:8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+
   event-explanation:
     build:
       context: .
