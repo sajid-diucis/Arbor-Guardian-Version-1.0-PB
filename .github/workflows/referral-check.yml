@@ -40,6 +40,9 @@ jobs:
           [ "$ready" = "1" ] || { docker compose -f docker-compose.clinic.yml logs hapi-fhir --no-color | tail -50; exit 1; }
       - name: Approved referral round-trip and unapproved refusal
         run: python services/referral_mcp/ci_check.py
+      - name: Show referral MCP audit log on failure
+        if: failure()
+        run: docker compose -f docker-compose.clinic.yml logs referral-mcp --no-color | tail -60
       - name: Check referral report
         run: |
           test -s reports/referral_check.json

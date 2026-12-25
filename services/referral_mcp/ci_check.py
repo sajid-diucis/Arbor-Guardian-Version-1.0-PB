@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,18 @@ def check(condition: bool, message: str) -> None:
 def service_request_count() -> int:
     response = httpx.get(f"{HAPI_BASE}/ServiceRequest?_summary=count", timeout=30.0)
     response.raise_for_status()
-    return int(response.json()["total"])
+    body = response.json()
+    return int(body["total"])
+
+
+def wait_for_count(expected: int) -> int:
+    count = service_request_count()
+    for _ in range(20):
+        if count == expected:
+            return count
+        time.sleep(1)
+        count = service_request_count()
+    return count
 
 
 def make_bundle() -> dict[str, Any]:
@@ -60,6 +72,7 @@ async def run_checks() -> dict[str, Any]:
             check("send_referral" in names and "read_referral" in names, f"tools: {names}")
 
             before = service_request_count()
+            print(f"COUNT_BEFORE {before}", flush=True)
             unapproved = await session.call_tool(
                 "send_referral", {"bundle": bundle, "approved_by_human": False}
             )
@@ -67,7 +80,7 @@ async def run_checks() -> dict[str, Any]:
             check(refused.get("refused") is True, f"unapproved not refused: {refused}")
             check(refused.get("sent") is False, f"unapproved sent: {refused}")
             check(
-                service_request_count() == before,
+                wait_for_count(before) == before,
                 "unapproved referral must not create any resource",
             )
             print("UNAPPROVED_REFUSED " + json.dumps(refused, sort_keys=True), flush=True)
@@ -80,9 +93,11 @@ async def run_checks() -> dict[str, Any]:
             check(sent.get("sent") is True, f"approved not sent: {sent}")
             resource_id = str(sent.get("resource_id", ""))
             check(resource_id.startswith("ServiceRequest/"), f"resource id: {sent}")
+            after = wait_for_count(before + 1)
+            print(f"COUNT_AFTER {after} (expected {before + 1})", flush=True)
             check(
-                service_request_count() == before + 1,
-                "approved referral must create exactly one ServiceRequest",
+                after == before + 1,
+                f"approved referral must create exactly one ServiceRequest; got {after}",
             )
             print("APPROVED_SENT " + json.dumps(sent, sort_keys=True), flush=True)
 
