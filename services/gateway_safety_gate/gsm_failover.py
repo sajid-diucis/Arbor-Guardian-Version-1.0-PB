@@ -24,10 +24,14 @@ def parse_sms_timestamp(value: str) -> datetime | None:
     text = str(value or "").strip()
     if not text:
         return None
+    normalized = text.replace("Z", "+00:00")
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(normalized)
     except ValueError:
-        return None
+        try:
+            parsed = datetime.strptime(normalized, "%Y/%m/%d %H:%M:%S")
+        except ValueError:
+            return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
