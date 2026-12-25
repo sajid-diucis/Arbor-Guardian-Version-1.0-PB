@@ -92,14 +92,24 @@ def _coerce_ts(value: object) -> datetime:
     return datetime.now(UTC)
 
 
+def _topic_identity(topic: str) -> tuple[str, str]:
+    parts = [part for part in topic.split("/") if part]
+    if len(parts) >= 3 and parts[0] == "v1":
+        return parts[1], parts[2]
+    return "", ""
+
+
 async def record_telemetry_message(
     store_: CarePathwayStore, topic: str, payload: dict[str, Any]
 ) -> None:
-    parts = [part for part in topic.split("/") if part]
-    patient_id = payload.get("patient_id") or (parts[2] if len(parts) > 2 else "")
-    device_id = payload.get("device_id") or (parts[1] if len(parts) > 1 else "")
+    tenant_id, topic_patient = _topic_identity(topic)
+    patient_id = topic_patient or str(payload.get("patient_id") or "")
+    device_id = str(payload.get("device_id") or "")
     if not patient_id or not device_id:
         return
+    stored_payload = dict(payload)
+    if tenant_id:
+        stored_payload["tenant_id"] = tenant_id
     await store_.pool.execute(
         """
         INSERT INTO telemetry_epochs (
@@ -119,7 +129,7 @@ async def record_telemetry_message(
         float(payload.get("temp_c", 0.0)),
         float(payload.get("t_i95_min", 15.0)),
         int(payload.get("seq_no", 0)),
-        json.dumps(payload, ensure_ascii=False),
+        json.dumps(stored_payload, ensure_ascii=False),
     )
 
 
@@ -127,7 +137,8 @@ async def record_classified_message(
     store_: CarePathwayStore, topic: str, payload: dict[str, Any]
 ) -> None:
     parts = [part for part in topic.split("/") if part]
-    patient_id = payload.get("patient_id") or (parts[2] if len(parts) > 2 else "")
+    tenant_id, topic_patient = _topic_identity(topic)
+    patient_id = topic_patient or payload.get("patient_id")
     event_id = payload.get("event_id") or payload.get("incident_id")
     if not event_id or not patient_id:
         return
@@ -138,13 +149,16 @@ async def record_classified_message(
         source = "wristband"
     else:
         source = "gateway"
+    event_payload: dict[str, Any] = {"severity": payload.get("severity", "P4"), **payload}
+    if tenant_id:
+        event_payload["tenant_id"] = tenant_id
     await store_.record_event(
         event_id=str(event_id),
         patient_id=str(patient_id),
         occurred_at=_coerce_ts(payload.get("device_ts")),
         source=str(payload.get("source", source)),
         kind=kind,
-        payload={"severity": payload.get("severity", "P4"), **payload},
+        payload=event_payload,
     )
 
 

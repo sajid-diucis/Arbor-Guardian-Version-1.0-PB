@@ -166,3 +166,17 @@ def test_reply_equal_to_incident_time_is_rejected() -> None:
         received_at="2026-12-25T10:00:01+00:00",
         incident_created_at="2026-12-25T10:00:00+00:00",
     )
+
+
+def test_stored_reply_with_unreadable_time_never_acks() -> None:
+    driver = MockGSMDriver()
+    driver.inbound = [InboundSMS("+8801712345678", "1", "sms-ts")]
+    service = GSMFailoverService(
+        driver,
+        tier1_number="+8801",
+        authorized_responders={"+8801712345678"},
+    )
+    assert not service.poll_inbound_once_for(
+        ["inc-1"], incident_created_at={"inc-1": "2026-12-25 10:00:00"}
+    )
+    assert "inc-1" not in service._acked

@@ -18,7 +18,11 @@ def takes_priority(candidate: Severity, incumbent: Severity) -> bool:
 def gate_allowed(
     event: TelemetryEvent, *, rate_limited: bool = False, profiling_opt_out: bool = False
 ) -> bool:
-    """Enforce P1 > P2 > P4 > P3 while keeping P1/P2 immune to all suppression."""
+    """Enforce P1 > P2 > P4 > P3 at the priority gate.
+
+    P1/P2 bypass rate limits, privacy pause and profiling opt-out here, but
+    REVOKED consent rejects every event (including P1/P2) with 403 at ingestion.
+    """
     if is_critical(event.severity):
         return True
     if rate_limited or event.privacy_paused or profiling_opt_out or event.profiling_opt_out:
