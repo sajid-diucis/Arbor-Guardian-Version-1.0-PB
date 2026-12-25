@@ -2,11 +2,17 @@ name: arbor-ci-alert-path
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: timescale/timescaledb-ha:pg16.4-ts2.16.1
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: arbor
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: postgres
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5432:5432"
     volumes:
       - ./db/init_ci:/docker-entrypoint-initdb.d:ro
     healthcheck:
@@ -216,6 +222,7 @@ services:
     environment:
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
       PERSON_ID: p1
+      EMBEDDER_MODE: fake
       MCP_HOST: "0.0.0.0"
       MCP_PORT: "8003"
       AUDIT_LOG_PATH: /srv/data/incident_evidence_audit.jsonl
@@ -223,6 +230,19 @@ services:
       - "127.0.0.1:8003:8003"
     volumes:
       - incident_evidence_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  note-indexer:
+    build:
+      context: .
+      dockerfile: services/event_explanation/Dockerfile
+    command: ["python", "-m", "note_indexer"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      EMBEDDER_MODE: fake
+      INDEX_POLL_SECONDS: "2"
     depends_on:
       postgres:
         condition: service_healthy

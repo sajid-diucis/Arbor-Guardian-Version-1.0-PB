@@ -72,7 +72,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -e '.[dev]'
       - run: pip install pytest -r services/event_explanation/requirements.txt
-      - run: pytest -v tests/test_event_explanation.py
+      - run: pytest -v tests/test_event_explanation.py tests/test_note_search.py
 
   token-usage:
     runs-on: ubuntu-latest

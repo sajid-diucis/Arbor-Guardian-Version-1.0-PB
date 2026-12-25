@@ -8,6 +8,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+import asyncpg
 from cryptography.fernet import Fernet, InvalidToken
 
 log = logging.getLogger("crypto.shredding")
@@ -184,8 +185,24 @@ async def rotate_patient_dek(
     return new_dek_id
 
 
+async def erase_patient_search_records(conn: ShreddingConnection, patient_id: str) -> int:
+    """Search index rows hold derived plaintext; erasure must remove them."""
+    try:
+        status = await conn.execute(
+            "DELETE FROM note_search_index WHERE patient_id = $1", patient_id
+        )
+    except asyncpg.UndefinedTableError:
+        return 0
+    return int(status.split()[-1]) if status else 0
+
+
 async def erase_patient_dek(conn: ShreddingConnection, patient_id: str) -> int:
     status = await conn.execute("DELETE FROM patient_dek WHERE patient_id = $1", patient_id)
     erased = int(status.split()[-1]) if status else 0
-    log.info("crypto-shredded DEK for patient %s (WORM ledger untouched)", patient_id)
+    removed_search = await erase_patient_search_records(conn, patient_id)
+    log.info(
+        "crypto-shredded DEK for patient %s (WORM ledger untouched; %d search records removed)",
+        patient_id,
+        removed_search,
+    )
     return erased
