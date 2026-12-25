@@ -21,6 +21,7 @@ from bathroom_time import LearnedBathroomTime  # noqa: E402
 from ble_sos import TOPIC_BLE_SOS, BleSosFrame, BleSosReceiver  # noqa: E402
 from common.bedside_voice import FINE_INTENT, P2CheckVoiceDialog  # noqa: E402
 from common.envelope import SafetyEnvelope  # noqa: E402
+from common.mqtt_tls import mqtt_tls_context  # noqa: E402
 from policy_engine import AlertDetail, GatewayState, PolicyEngine  # noqa: E402
 from sleep_session import SleepSessionTracker  # noqa: E402
 
@@ -438,7 +439,9 @@ class Stage1Worker:
         host = os.getenv("MQTT_HOST", "localhost")
         port = int(os.getenv("MQTT_PORT", "1883"))
         topics = [TOPIC_TELEMETRY, TOPIC_ACUTE, TOPIC_LWT, TOPIC_P2_CHECK_ANSWER, TOPIC_BLE_SOS]
-        async with aiomqtt.Client(hostname=host, port=port) as client:
+        async with aiomqtt.Client(
+            hostname=host, port=port, tls_context=mqtt_tls_context()
+        ) as client:
             for topic in topics:
                 await client.subscribe(topic)
             monitor = asyncio.create_task(self._heartbeat_monitor(client))
