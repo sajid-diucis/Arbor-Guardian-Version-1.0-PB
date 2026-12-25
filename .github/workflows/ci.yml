@@ -40,6 +40,13 @@ jobs:
       - run: python ml/medgemma/eval_redteam.py --verify
       - run: pytest -q
       - run: python scripts/demo_alert_path.py --simulated
+      - name: Upload red-team report (test job)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redteam-report-test
+          path: reports/redteam.json
+          if-no-files-found: warn
 
   firmware-build:
     runs-on: ubuntu-latest
@@ -249,6 +256,15 @@ jobs:
           exit 1
       - name: Call every MCP tool against the Docker service
         run: MCP_BASE_URL=http://127.0.0.1:8110 python -m pytest tests/test_mcp_tools.py -q
+      - name: Red-team the running guardrail service
+        run: MCP_BASE_URL=http://127.0.0.1:8110 python -m pytest tests/test_redteam_guardrail.py -q
+      - name: Upload red-team report (Docker service)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redteam-report-docker
+          path: reports/redteam.json
+          if-no-files-found: warn
       - name: Start response coordination
         run: |
           docker compose -f docker-compose.ci.yml up -d --build response-coordination

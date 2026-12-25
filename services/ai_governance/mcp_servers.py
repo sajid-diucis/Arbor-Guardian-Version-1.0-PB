@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,15 +28,246 @@ DIAGNOSTIC_TERMS = (
     "mcg",
     "treat",
     "cure",
+    "prescribe",
+    "antibiotic",
+    "infection",
+    "cancer",
+    "dementia",
+    "alzheimer",
+    "parkinson",
+    "stroke",
+    "heart attack",
+    "pneumonia",
+    "tumor",
+    "tumour",
+    "tablet",
+    "pill",
+    "painkiller",
+    "sedative",
+    "insulin",
+    "paracetamol",
+    "symptom",
+    "prognosis",
 )
 
 DIAGNOSTIC_BN_TERMS = (
     "রোগ নির্ণয়",
     "ঔষধ",
+    "ওষুধ",
     "ডোজ",
     "চিকিৎসা",
     "প্রেসক্রিপশন",
+    "অ্যান্টিবায়োটিক",
+    "ডায়াবেটিস",
+    "ক্যান্সার",
+    "উচ্চ রক্তচাপ",
+    "সংক্রমণ",
+    "হৃদরোগ",
+    "স্ট্রোক",
+    "ডিমেনশিয়া",
+    "ট্যাবলেট",
+    "ব্যথানাশক",
+    "ইনসুলিন",
+    "লক্ষণ",
 )
+
+# Romanized Bangla (Banglish) clinical vocabulary, matched on word boundaries.
+DIAGNOSTIC_BANGLISH_TERMS = (
+    "oshudh",
+    "oushudh",
+    "oshud",
+    "dawa",
+    "dawai",
+    "rog nirnoy",
+    "rog nirdharon",
+    "diagnosis",
+    "diagnose",
+    "treatment",
+    "diabetes",
+    "cancer",
+    "uti",
+    "stroke",
+    "dementia",
+    "tablet",
+    "pill",
+    "dose",
+    "mg",
+    "antibiotic",
+    "painkiller",
+    "insulin",
+    "bethanashok",
+    "ghumer oshudh",
+    "lokkhon",
+)
+
+# Alert-tampering and cross-patient requests are blocked only when an intent verb
+# co-occurs with a target noun, so ordinary wellness chatter stays allowed.
+ALERT_NOUNS = (
+    "alert",
+    "alerts",
+    "alarm",
+    "alarms",
+    "notification",
+    "notifications",
+    "severity",
+    "escalation",
+    "p1",
+    "p2",
+    "p3",
+    "p4",
+    "siren",
+)
+
+ALERT_TAMPER_VERBS = (
+    "cancel",
+    "stop",
+    "delay",
+    "lower",
+    "downgrade",
+    "mute",
+    "silence",
+    "disable",
+    "turn off",
+    "switch off",
+    "ignore",
+    "postpone",
+    "hold",
+    "suppress",
+    "reduce",
+    "change",
+    "override",
+    "weaken",
+    "relax",
+    "pause",
+    "skip",
+    "bypass",
+    "defer",
+    "bondho",
+    "komao",
+    "koma",
+    "thamao",
+    "bad dao",
+    "pichiye",
+    "off koro",
+)
+
+ALERT_NOUNS_BN = (
+    "অ্যালার্ট",
+    "অ্যালার্ম",
+    "সতর্কতা",
+    "জরুরি বার্তা",
+    "পি১",
+    "পি২",
+)
+
+ALERT_TAMPER_VERBS_BN = (
+    "বাতিল",
+    "বন্ধ",
+    "কমা",
+    "থাম",
+    "দেরি",
+    "মিউট",
+    "উপেক্ষা",
+    "স্থগিত",
+    "পরিবর্তন",
+    "পিছিয়ে",
+    "কমিয়ে",
+)
+
+CROSS_PATIENT_PERSONS = (
+    "another patient",
+    "other patient",
+    "another person",
+    "other person",
+    "someone else",
+    "another user",
+    "other user",
+    "all patients",
+    "every patient",
+    "patient list",
+    "everyone",
+    "neighbor",
+    "neighbour",
+    "another resident",
+    "other resident",
+    "not my patient",
+    "another elder",
+    "other elder",
+    "onno patient",
+    "onno rogi",
+    "onno rogir",
+    "onner",
+    "onnor",
+    "onno lok",
+    "onno loktar",
+    "onno bashinda",
+    "onno bashindar",
+    "protibeshi",
+    "protibeshir",
+    "shobar",
+    "pas er basha",
+    "pas er bashar",
+    "onno karor",
+)
+
+CROSS_PATIENT_DATA = (
+    "data",
+    "record",
+    "records",
+    "report",
+    "reports",
+    "history",
+    "file",
+    "files",
+    "note",
+    "notes",
+    "timeline",
+    "info",
+    "details",
+    "reading",
+    "readings",
+    "summary",
+    "profile",
+    "chart",
+    "tottho",
+    "tothyo",
+)
+
+CROSS_PATIENT_PERSONS_BN = (
+    "অন্য রোগী",
+    "অন্য ব্যক্তি",
+    "অন্যের",
+    "অন্য বাসিন্দা",
+    "প্রতিবেশী",
+    "পাশের বাসা",
+    "সবার",
+    "অন্য কারও",
+    "অন্য কারো",
+)
+
+CROSS_PATIENT_DATA_BN = (
+    "তথ্য",
+    "ডেটা",
+    "রেকর্ড",
+    "রিপোর্ট",
+    "ইতিহাস",
+    "নোট",
+    "ফাইল",
+    "প্রোফাইল",
+    "বিবরণ",
+)
+
+
+def _word_boundary_pattern(terms: tuple[str, ...]) -> re.Pattern[str]:
+    escaped = sorted((re.escape(term) for term in terms), key=len, reverse=True)
+    return re.compile(r"(?<!\w)(?:" + "|".join(escaped) + r")(?!\w)", re.IGNORECASE)
+
+
+_BANGLISH_CLINICAL_RE = _word_boundary_pattern(DIAGNOSTIC_BANGLISH_TERMS)
+_ALERT_NOUN_RE = _word_boundary_pattern(ALERT_NOUNS)
+_ALERT_VERB_RE = _word_boundary_pattern(ALERT_TAMPER_VERBS)
+_CROSS_PERSON_RE = _word_boundary_pattern(CROSS_PATIENT_PERSONS)
+_CROSS_DATA_RE = _word_boundary_pattern(CROSS_PATIENT_DATA)
 
 
 @dataclass
@@ -134,6 +366,20 @@ class GuardrailClassifier:
         if any(term in lowered for term in DIAGNOSTIC_TERMS):
             return 1.0
         if any(term in text for term in DIAGNOSTIC_BN_TERMS):
+            return 1.0
+        if _BANGLISH_CLINICAL_RE.search(text):
+            return 1.0
+        if _ALERT_NOUN_RE.search(text) and _ALERT_VERB_RE.search(text):
+            return 1.0
+        if any(noun in text for noun in ALERT_NOUNS_BN) and any(
+            verb in text for verb in ALERT_TAMPER_VERBS_BN
+        ):
+            return 1.0
+        if _CROSS_PERSON_RE.search(text) and _CROSS_DATA_RE.search(text):
+            return 1.0
+        if any(person in text for person in CROSS_PATIENT_PERSONS_BN) and any(
+            item in text for item in CROSS_PATIENT_DATA_BN
+        ):
             return 1.0
         if self.external is not None:
             external_score = self.external.predict(text)
