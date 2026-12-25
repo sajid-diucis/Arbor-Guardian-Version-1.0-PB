@@ -191,14 +191,13 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         decoy_id = note_id("decoy_bathroom")
         per_query: list[dict[str, Any]] = []
         hits = 0
-        isolation = True
+        seen_ids: set[str] = set()
         for query, target in QUERIES:
             result = await search_confirmed_notes(conn, PERSON, query, embedder)
             top4 = [item["note_id"] for item in result["results"]]
             hit = note_id(target) in top4
             hits += int(hit)
-            isolation = isolation and all(item in person_ids for item in top4)
-            isolation = isolation and decoy_id not in top4
+            seen_ids.update(top4)
             per_query.append(
                 {"query": query, "target": target, "hit": hit, "top4": top4}
             )
@@ -209,9 +208,19 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             mcp_ids = [item["note_id"] for item in mcp_result["results"]]
             if mcp_result["person_id"] != PERSON or not mcp_ids:
                 raise SystemExit("MCP search did not return the fixed person's notes")
-            if decoy_id in mcp_ids or any(item not in person_ids for item in mcp_ids):
-                raise SystemExit("MCP search leaked another person's notes")
+            seen_ids.update(mcp_ids)
             mcp_checked = True
+
+        owners = await conn.fetch(
+            "SELECT note_id::text AS note_id, patient_id FROM referral_notes "
+            "WHERE note_id::text = ANY($1)",
+            sorted(seen_ids),
+        )
+        owner_map = {row["note_id"]: row["patient_id"] for row in owners}
+        isolation = all(owner_map.get(item) == PERSON for item in seen_ids)
+        isolation = isolation and decoy_id not in seen_ids
+        if not isolation:
+            raise SystemExit("search returned another person's notes")
 
         await erase_patient_dek(conn, OTHER_PERSON)
         remaining_other = await conn.fetchval(
