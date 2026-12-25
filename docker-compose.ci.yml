@@ -127,7 +127,48 @@ services:
       mosquitto:
         condition: service_healthy
 
+  event-explanation:
+    build:
+      context: .
+      dockerfile: services/event_explanation/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      REDIS_URL: redis://redis:6379/0
+      MEDGEMMA_BASE_URL: ""
+      AUDIT_LOG_PATH: /srv/data/event_explanation_audit.jsonl
+      PORT: "8002"
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - event_explanation_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  incident-evidence-mcp:
+    build:
+      context: .
+      dockerfile: services/event_explanation/Dockerfile
+    command: ["python", "-m", "incident_evidence_mcp"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      PERSON_ID: p1
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8003"
+      AUDIT_LOG_PATH: /srv/data/incident_evidence_audit.jsonl
+    ports:
+      - "127.0.0.1:8003:8003"
+    volumes:
+      - incident_evidence_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   safety_gate_data: {}
   cloud_audit_data: {}
   care_pathway_data: {}
+  event_explanation_data: {}
+  incident_evidence_data: {}

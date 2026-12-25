@@ -18,7 +18,7 @@ from danger import DANGER_SIGNS, DISCLAIMER, evaluate_danger_signs
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fhir_util import build_fhir_bundle
-from note import build_referral_lines, drop_unrecorded_observed
+from note import build_referral_lines, drop_unrecorded_observed, explanation_note_lines
 from store import CarePathwayStore
 
 log = logging.getLogger("care_pathway")
@@ -261,6 +261,10 @@ async def referral_note(request: Request) -> JSONResponse:
         records=events,
         level=level,
     )
+    explanation = await get_store().latest_explanation(
+        patient_id, str(incident_id) if incident_id else None
+    )
+    lines.extend(explanation_note_lines(explanation))
     lines = drop_unrecorded_observed(lines)
     consent = await get_store().consent_status(patient_id)
     record = await get_store().create_referral_note(

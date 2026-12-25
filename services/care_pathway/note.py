@@ -164,3 +164,31 @@ def _responder_text(responder: dict[str, Any] | None, locale: str) -> str:
 def drop_unrecorded_observed(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Remove OBSERVED lines that lost their record ID, keep NOT_KNOWN lines."""
     return [item for item in lines if item["fact_type"] != "OBSERVED" or item["record_id"]]
+
+
+def explanation_note_lines(explanation: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Append the published event account to the referral note, line by line."""
+    if not explanation:
+        return []
+    explanation_id = str(explanation.get("explanation_id", "")).strip()
+    writer = str(explanation.get("writer", "fixed_template"))
+    lines: list[dict[str, Any]] = [
+        {
+            "record_id": explanation_id or None,
+            "fact_type": "INFERRED",
+            "text_en": f"Event account ({writer}): {explanation.get('narrative_en', '')}",
+            "text_bn": f"ঘটনার বিবরণ ({writer}): {explanation.get('narrative_bn', '')}",
+        }
+    ]
+    for item in explanation.get("lines", []):
+        record_id = str(item.get("record_id") or "").strip()
+        evidence = str(item.get("evidence", "Unknown"))
+        lines.append(
+            {
+                "record_id": record_id or None,
+                "fact_type": evidence.upper(),
+                "text_en": f"At {item.get('time')}: {item.get('text_en')} [{evidence}]",
+                "text_bn": f"সময় {item.get('time')}: {item.get('text_bn')} [{evidence}]",
+            }
+        )
+    return lines
