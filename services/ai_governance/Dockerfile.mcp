@@ -1,0 +1,8 @@
+FROM python:3.12-slim
+
+WORKDIR /srv/ai_governance
+COPY services/ai_governance/requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY services/ai_governance/ ./
+EXPOSE 8110
+CMD ["python", "mcp_service.py"]
