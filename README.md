@@ -105,7 +105,14 @@ openssl verify -CAfile local_secrets/certs/ca.crt local_secrets/certs/client.crt
 
 ```sh
 python simulator/hil_simulator.py
+python simulator/hil_simulator.py --signed --once \
+  --ingest-url http://localhost:8000/api/v1/ingest --registry-out device_registry.json
 ```
+
+`--signed` generates a fresh P-256 key at run time, POSTs ECDSA-signed telemetry to the ingestion
+service (the exact canonical-JSON + SHA-256 scheme it verifies), raises `seq_no` per message, and
+marks every payload `"simulated": true`. `--registry-out` writes a `device_registry.json` entry
+with the runtime public key so the service can verify it.
 
 ### 4. Run the verification suite
 

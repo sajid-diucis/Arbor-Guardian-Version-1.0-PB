@@ -29,6 +29,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -e '.[dev]'
       - run: pytest -v tests/test_ingestion_adapter.py
+      - run: pytest -v tests/test_hil_signed_ingest.py
 
   stage1:
     runs-on: ubuntu-latest
