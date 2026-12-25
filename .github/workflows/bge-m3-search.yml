@@ -1,0 +1,64 @@
+name: bge-m3-search-benchmark
+
+on: workflow_dispatch
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: timescale/timescaledb-ha:pg16.4-ts2.16.1
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: arbor
+          PATRONI_SUPERUSER_USERNAME: postgres
+          PATRONI_SUPERUSER_PASSWORD: postgres
+          PATRONI_REPLICATION_USERNAME: replicator
+          PATRONI_REPLICATION_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d arbor"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache pip and BGE-M3 model
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: bge-m3-${{ runner.os }}-v1
+          restore-keys: bge-m3-${{ runner.os }}-
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install FlagEmbedding asyncpg cryptography
+      - name: Run BGE-M3 top-4 benchmark
+        run: >
+          python scripts/note_search_benchmark.py --embedder bge-m3
+          --database-url postgresql://postgres:postgres@127.0.0.1:5432/arbor
+          --min-hits 5
+      - name: Check benchmark report
+        run: |
+          test -s reports/note_search_benchmark.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/note_search_benchmark.json").read_text(encoding="utf-8"))
+          assert report["embedder"] == "BAAI/bge-m3"
+          assert report["hits_at_4"] >= 5
+          assert report["person_isolation"] is True
+          assert report["erasure_removed_search_records"] is True
+          print("BGE-M3 top-4 hits:", report["hits_at_4"], "/", report["queries"])
+          PY
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bge-m3-search-benchmark
+          path: reports/note_search_benchmark.json

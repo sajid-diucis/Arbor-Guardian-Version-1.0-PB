@@ -382,7 +382,11 @@ async def test_mcp_tools_never_accept_a_person_parameter() -> None:
     mcp = evidence.create_incident_evidence_mcp(ctx)
     tools = await mcp.list_tools()
     names = sorted(tool.name for tool in tools)
-    assert names == ["get_incident_timeline", "get_personal_baseline"]
+    assert names == [
+        "get_incident_timeline",
+        "get_personal_baseline",
+        "search_confirmed_notes",
+    ]
     for tool in tools:
         properties = tool.inputSchema.get("properties", {})
         assert "patient_id" not in properties

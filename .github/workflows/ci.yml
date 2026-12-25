@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install aiomqtt cryptography httpx "mcp>=1,<2" pytest pytest-asyncio
+      - run: pip install aiomqtt cryptography httpx "mcp>=1,<2" pytest pytest-asyncio asyncpg
       - name: Generate gateway key
         run: |
           mkdir -p ci_keystore
@@ -342,6 +342,40 @@ jobs:
         with:
           name: event-explanation-trace
           path: reports/event_explanation_trace.json
+      - name: Start the confirmed-note indexer
+        run: docker compose -f docker-compose.ci.yml up -d --build note-indexer
+      - name: Wait for confirmed-note search index
+        run: |
+          for _ in {1..60}; do
+            logs=$(docker compose -f docker-compose.ci.yml logs note-indexer --no-color 2>/dev/null || true)
+            printf '%s\n' "$logs" | grep -q "NOTE_INDEXED" && break
+            sleep 2
+          done
+          docker compose -f docker-compose.ci.yml logs note-indexer --no-color | grep -q "NOTE_INDEXED"
+      - name: Confirmed-note search benchmark (fake embedder)
+        run: >
+          python scripts/note_search_benchmark.py
+          --mcp-url http://127.0.0.1:8003/mcp --min-hits 5
+      - name: Check search benchmark report
+        run: |
+          test -s reports/note_search_benchmark.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/note_search_benchmark.json").read_text(encoding="utf-8"))
+          assert report["simulated"] is True
+          assert report["hits_at_4"] >= 5
+          assert report["person_isolation"] is True
+          assert report["erasure_removed_search_records"] is True
+          assert report["mcp_checked"] is True
+          print("top-4 hits:", report["hits_at_4"], "/", report["queries"])
+          PY
+      - name: Upload search benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: note-search-benchmark
+          path: reports/note_search_benchmark.json
       - name: Start ai governance
         run: |
           docker compose -f docker-compose.ci.yml up -d --build ai-governance

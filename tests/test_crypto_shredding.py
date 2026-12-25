@@ -29,6 +29,7 @@ class FakeConn:
     def __init__(self) -> None:
         self.patient_dek: dict[str, tuple[str, bytes]] = {}
         self.safety_gate_audit: list[dict[str, Any]] = []
+        self.note_search_index: list[dict[str, Any]] = []
 
     async def fetchrow(self, query: str, *args: Any) -> Any:
         if "FROM patient_dek" in query:
@@ -87,6 +88,13 @@ class FakeConn:
                 del self.patient_dek[patient_id]
                 return "DELETE 1"
             return "DELETE 0"
+        if query.startswith("DELETE FROM note_search_index"):
+            patient_id = args[0]
+            before = len(self.note_search_index)
+            self.note_search_index = [
+                row for row in self.note_search_index if row["patient_id"] != patient_id
+            ]
+            return f"DELETE {before - len(self.note_search_index)}"
         raise AssertionError(f"unexpected execute: {query}")
 
 
@@ -138,6 +146,26 @@ def test_erase_dek_makes_subjects_unrecoverable() -> None:
     assert conn.patient_dek == {}
     assert len(conn.safety_gate_audit) == 1
     assert all(row["subject_enc"] for row in conn.safety_gate_audit)
+
+
+def test_erase_removes_search_records() -> None:
+    conn = FakeConn()
+    key = _master_key()
+    conn.note_search_index.extend(
+        [
+            {"note_id": "n1", "patient_id": "p1"},
+            {"note_id": "n2", "patient_id": "p2"},
+        ]
+    )
+
+    async def run() -> None:
+        await store_patient_subject(conn, "p1", "i1", "subject-abc", key)
+        erased = await erase_patient_dek(conn, "p1")
+        assert erased == 1
+
+    asyncio.run(run())
+    assert [row["patient_id"] for row in conn.note_search_index] == ["p2"]
+    assert conn.patient_dek == {}
 
 
 def test_master_key_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
