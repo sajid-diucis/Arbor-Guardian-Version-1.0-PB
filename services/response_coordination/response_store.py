@@ -167,7 +167,11 @@ class ResponseStore:
                 "SELECT * FROM response_actions WHERE event_id = $1 ORDER BY action_id",
                 event_id,
             )
-        return [_row(row) for row in rows]
+        items = [_row(row) for row in rows]
+        for item in items:
+            if isinstance(item["detail"], str):
+                item["detail"] = json.loads(item["detail"])
+        return items
 
     async def approved_contacts(self, patient_id: str) -> list[dict[str, Any]]:
         async with self.pool.acquire() as conn:

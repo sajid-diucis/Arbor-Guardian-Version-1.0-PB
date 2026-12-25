@@ -115,7 +115,10 @@ async def phase_main(mqtt: aiomqtt.Client, http: httpx.AsyncClient) -> None:
     account = next(
         item for item in status["actions"] if item["action"] == "SHARE_CHECKED_ACCOUNT"
     )
-    text = str(account["detail"].get("text", ""))
+    detail = account["detail"]
+    if isinstance(detail, str):
+        detail = json.loads(detail)
+    text = str(detail.get("text", ""))
     if "Article 50" not in text or "not medical advice" not in text:
         raise RuntimeError(f"[RESPONSE MAIN] account missing disclosure: {text}")
 
