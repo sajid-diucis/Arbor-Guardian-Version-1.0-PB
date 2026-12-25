@@ -19,6 +19,7 @@ dependencies = [
   "aiomqtt>=2,<3",
   "cryptography>=43,<46",
   "eval-type-backport>=0.2,<1",
+  "fhir.resources>=8,<9",
 ]
 
 [project.optional-dependencies]

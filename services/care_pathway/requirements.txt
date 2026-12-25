@@ -1,0 +1,6 @@
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+pydantic>=2.7,<3
+asyncpg>=0.29,<0.30
+aiomqtt>=2,<3
+fhir.resources>=8,<9
