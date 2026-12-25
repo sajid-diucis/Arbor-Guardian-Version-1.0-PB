@@ -55,3 +55,11 @@ CREATE TABLE IF NOT EXISTS telemetry_epochs (
     payload JSONB NOT NULL DEFAULT '{}'::jsonb,
     PRIMARY KEY (device_id, epoch_ts)
 );
+
+CREATE TABLE IF NOT EXISTS caregiver_roster (
+    patient_id TEXT NOT NULL,
+    tier TEXT NOT NULL,
+    responder_channel TEXT NOT NULL DEFAULT 'voice',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (patient_id, tier)
+);

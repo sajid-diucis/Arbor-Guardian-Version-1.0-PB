@@ -115,7 +115,7 @@ async def test_nightly_summary_attaches_p4_messages() -> None:
     assert result.messages is not None
     assert result.messages["severity"] == "P4"
     assert result.messages["nudge"]["kind"] == "CHECK_IN"
-    assert result.messages["drift_brief"]["sensor_keys"] == ["restlessness_idx"]
+    assert result.messages["drift_brief"]["sensor_keys"] == ("restlessness_idx",)
 
 
 async def test_stable_nights_have_no_drift_or_nudge() -> None:
