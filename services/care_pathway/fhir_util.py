@@ -16,18 +16,26 @@ def _coding(system: str, code: str, display: str) -> dict[str, Any]:
     return {"system": system, "code": code, "display": display}
 
 
+def _iso(value: datetime | str | None) -> str:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, str):
+        return value
+    return datetime.now().astimezone().isoformat()
+
+
 def build_fhir_bundle(
     *,
     note_id: str,
     patient_id: str,
     patient_name: str,
     approved_by: str,
-    approved_at: datetime,
+    approved_at: datetime | str,
     incident: dict[str, Any] | None,
     referral_text: str,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    timestamp = (now or approved_at).isoformat()
+    timestamp = _iso(now or approved_at)
     incident_text = incident.get("severity") if incident else "not known"
     bundle: dict[str, Any] = {
         "resourceType": "Bundle",
