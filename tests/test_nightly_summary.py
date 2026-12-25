@@ -114,12 +114,12 @@ def test_cusum_threshold_is_four() -> None:
 
 @pytest.mark.parametrize("consent", ["REVOKED", "PROFILING_OPT_OUT", "UNKNOWN"])
 async def test_non_active_consent_suppresses(consent: str) -> None:
-    result = await NightlyRestlessnessSummary().run(
-        "p1", make_nights(drift_values()), consent_status=consent
-    )
-    assert result.suppressed is True
-    assert result.brief is None
-    assert result.reason == "SUPPRESSED_PROFILING_OPT_OUT"
+    summary = NightlyRestlessnessSummary()
+    for values in (drift_values(), [1.0] * 28):
+        result = await summary.run("p1", make_nights(values), consent_status=consent)
+        assert result.suppressed is True
+        assert result.brief is None
+        assert result.reason == "SUPPRESSED_PROFILING_OPT_OUT"
 
 
 class FakeConn:

@@ -133,8 +133,10 @@ class NightlyRestlessnessSummary:
             correlation_id=correlation_id or f"nightly:{patient_id}:{ordered[-1].day}",
         )
         pipeline = self.pipeline if triggered else self.template_pipeline
-        reason_override = "" if triggered else REASON_NO_IMPORTANT_CHANGE
         outcome = await pipeline.run(request)
+        reason_override = (
+            "" if triggered or outcome.suppressed else REASON_NO_IMPORTANT_CHANGE
+        )
         brief = outcome.response.model_dump() if outcome.response is not None else None
         return NightlySummaryResult(
             patient_id=patient_id,
