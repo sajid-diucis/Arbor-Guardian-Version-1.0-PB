@@ -189,6 +189,7 @@ services:
       MQTT_PORT: "1883"
       SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:?}
       CLOUD_GATE_KEY_PEM: ${CLOUD_GATE_KEY_PEM:?}
+      EVENT_EXPLANATION_URL: http://event-explanation:8002
       TELECOM_MODE: ${TELECOM_MODE:-MOCK}
       ESCALATION_TIMEOUT_SECONDS: ${ESCALATION_TIMEOUT_SECONDS:-90}
       AUDIT_LOG_PATH: /srv/data/worm_audit.jsonl
@@ -321,6 +322,48 @@ services:
       - postgres
       - mosquitto
 
+  event-explanation:
+    build:
+      context: .
+      dockerfile: services/event_explanation/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/arbor
+      REDIS_URL: redis://redis:6379/0
+      MEDGEMMA_BASE_URL: ""
+      AUDIT_LOG_PATH: /srv/data/event_explanation_audit.jsonl
+      PORT: "8002"
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - event_explanation_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  incident-evidence-mcp:
+    build:
+      context: .
+      dockerfile: services/event_explanation/Dockerfile
+    command: ["python", "-m", "incident_evidence_mcp"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/arbor
+      PERSON_ID: p1
+      EMBEDDER_MODE: fake
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8003"
+      AUDIT_LOG_PATH: /srv/data/incident_evidence_audit.jsonl
+    ports:
+      - "127.0.0.1:8003:8003"
+    volumes:
+      - incident_evidence_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:
   neo4jdata:
@@ -328,3 +371,5 @@ volumes:
   grafana_data:
   audit_data:
   safety_gate_data:
+  event_explanation_data:
+  incident_evidence_data:

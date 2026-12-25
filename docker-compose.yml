@@ -71,6 +71,8 @@ services:
       MQTT_HOST: mosquitto
       MQTT_PORT: "1883"
       SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:dev}
+      PERSON_TIMEZONE: Asia/Dhaka
+      STAGE1_TEST_CLOCK_FROM_PAYLOAD: ${STAGE1_TEST_CLOCK_FROM_PAYLOAD:-0}
       STAGE1_BATHROOM_DB: /srv/gateway_stage1/data/stage1_bathroom_time.sqlite3
     volumes:
       - stage1_data:/srv/gateway_stage1/data
@@ -193,7 +195,7 @@ services:
       APPROVED_CLINICS: ${APPROVED_CLINICS:-local-test-clinic}
       CLINIC_OUTBOX_DIR: /srv/data/clinics
     ports:
-      - "8001:8001"
+      - "8005:8001"
     depends_on:
       - postgres
       - mosquitto
