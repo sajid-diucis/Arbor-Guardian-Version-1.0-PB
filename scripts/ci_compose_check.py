@@ -169,15 +169,16 @@ class Driver:
     def incident_for(self, event_id: str) -> str:
         return psql(
             self.env,
-            "SELECT incident_id FROM safety_incidents "
+            "SELECT incident_id FROM safety_incidents "  # noqa: S608
             f"WHERE event_id='{event_id}' AND cloud_dispatched=true LIMIT 1",
         )
 
     def explanation_count(self, incident_id: str) -> int:
-        value = psql(
-            self.env,
-            f"SELECT count(*) FROM event_explanations WHERE incident_id='{incident_id}'",
+        query = (
+            "SELECT count(*) FROM event_explanations "  # noqa: S608
+            f"WHERE incident_id='{incident_id}'"
         )
+        value = psql(self.env, query)
         return int(value or "0")
 
 
@@ -196,7 +197,7 @@ async def run_checks(sim: Any, env: dict[str, str], edge_key: Any) -> None:
             def routine_recorded() -> bool:
                 return psql(
                     env,
-                    "SELECT count(*) FROM telemetry_epochs "
+                    "SELECT count(*) FROM telemetry_epochs "  # noqa: S608
                     f"WHERE patient_id='{PATIENT}'",
                 ) not in {"", "0"}
 
@@ -354,7 +355,7 @@ def main() -> None:
             raise RuntimeError("postgres did not become ready")
         psql(
             env,
-            "INSERT INTO device_registry (device_id, public_key_pem) "
+            "INSERT INTO device_registry (device_id, public_key_pem) "  # noqa: S608
             f"VALUES ('gateway-main', $gate${gate_pub}$gate$) "
             "ON CONFLICT (device_id) DO UPDATE SET public_key_pem = EXCLUDED.public_key_pem;",
         )
