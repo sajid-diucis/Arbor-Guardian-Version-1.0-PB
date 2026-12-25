@@ -1,6 +1,7 @@
 #include "inmp441_mic.h"
 
 #include <esp_idf_version.h>
+#include <freertos/FreeRTOS.h>
 
 #if ESP_IDF_VERSION_MAJOR >= 5
 #include <driver/i2s_std.h>
