@@ -21,6 +21,9 @@ Arbor Guardian is a home safety system that watches over a person at home and ca
 - Documentation: https://arborgurdian.com/docs
 - Latest green CI run on `main`: https://github.com/sajid-diucis/Arbor-Guardian-Version-1.0-PB/actions/runs/51813360346
 
+**License**
+Apache License 2.0 — see [LICENSE](LICENSE).
+
 ## Run it yourself
 
 ```sh
@@ -79,11 +82,11 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 - **Attended-only facial sEMG.** `emg_*` fields are accepted only when
   `session_mode == "ATTENDED_DAYTIME"` AND `bed_present == false`; all other contexts strip them.
 - **Zero-LLM critical path.** `P1`/`P2` acute events strictly bypass LangGraph, vLLM, and every other LLM.
-- **2026 statutory compliance.** Bangladesh PDPA 2026 live ≤30 s consent revocation: when consent is
-  `REVOKED`, ingestion fails closed and returns 403 for every event, including P1/P2.
-  `PROFILING_OPT_OUT`, unknown consent, and `privacy_paused` suppress routine telemetry only; P1/P2
-  pass those gates. AI-generated summaries carry EU AI Act Art. 50 transparency labels and a
-  non-diagnostic disclaimer.
+- **2026 statutory compliance.** Bangladesh PDPA 2026 live ≤30 s consent revocation and
+  `PROFILING_OPT_OUT`, `UNKNOWN` consent, and `privacy_paused` suppress routine telemetry only and
+  never block P1/P2. `REVOKED` consent fails closed at ingestion: every event, including P1/P2,
+  is rejected with 403 until consent is granted again. AI-generated summaries carry EU AI Act
+  Art. 50 transparency labels and a non-diagnostic disclaimer.
 
 ## Quickstart
 
