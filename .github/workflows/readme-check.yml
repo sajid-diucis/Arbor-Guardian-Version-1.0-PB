@@ -1,0 +1,33 @@
+name: readme-check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  readme-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Extract the "Run it yourself" commands from README.md
+        run: |
+          awk '
+            /^## Run it yourself/ { section = 1; next }
+            section && /^```/ {
+              if (inside) exit
+              inside = 1
+              next
+            }
+            inside { print }
+          ' README.md > readme_commands.sh
+          if [ ! -s readme_commands.sh ]; then
+            echo "No shell block found under 'Run it yourself' in README.md"
+            exit 1
+          fi
+          echo "--- commands extracted from README.md ---"
+          cat readme_commands.sh
+      - name: Run the README commands exactly
+        run: bash -e readme_commands.sh

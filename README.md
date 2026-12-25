@@ -26,8 +26,21 @@ Apache License 2.0 — see [LICENSE](LICENSE).
 
 ## Run it yourself
 
+Requires Python 3.12. These steps install everything the tests and the demo need
+(the same install commands as the `test` job in `.github/workflows/ci.yml`); the
+`readme-check` workflow runs exactly this block on a clean runner.
+
 ```sh
 pip install -e '.[dev]'
+pip install \
+  -r services/gateway_stage1/requirements.txt \
+  -r services/gateway_safety_gate/requirements.txt \
+  -r services/cloud_fast_track/requirements.txt \
+  -r services/ai_governance/requirements.txt \
+  -r services/medgemma_pipeline/requirements.txt \
+  -r services/voice_asr_pipeline/requirements.txt \
+  -r services/response_coordination/requirements.txt \
+  -r services/event_explanation/requirements.txt
 pytest -q
 python scripts/demo_alert_path.py --simulated
 ```
