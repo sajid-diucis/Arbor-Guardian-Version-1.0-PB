@@ -102,7 +102,7 @@ class ContextualBanditP4:
         best_slot = slots[0]
         best_score = float("-inf")
         for slot in slots:
-            score = self._arm_scores[f"{prefix}{slot.replace(':', '')}"]
+            score = self._arm_scores[f"{prefix}{slot.split(':')[0]}"]
             if score > best_score:
                 best_score = score
                 best_slot = slot
@@ -123,7 +123,7 @@ class ContextualBanditP4:
         self._validate_action(action.category, action.value)
         reward = min(1.0, max(-1.0, float(reward)))
         key = (
-            f"{action.category}_{action.value.replace(':', '')}"
+            f"{action.category}_{action.value.split(':')[0]}"
             if action.category == "digest_time"
             else f"{action.category}_{action.value}"
         )

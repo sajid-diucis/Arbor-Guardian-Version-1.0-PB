@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "services" / "gateway_stage1"))
 sys.path.insert(0, str(ROOT / "services" / "ai_governance"))
 
 from care_coordination.bandit_p4 import (  # noqa: E402
+    BanditAction,
     BanditContext,
     BanditScopeError,
     ContextualBanditP4,
@@ -90,6 +91,21 @@ def test_bandit_rejects_acute_input(severity: str) -> None:
     bandit = ContextualBanditP4()
     with pytest.raises(BanditScopeError):
         bandit.select(BanditContext(patient_id="p1", severity_scope=severity))
+
+
+def test_bandit_select_and_update_cover_every_arm() -> None:
+    bandit = ContextualBanditP4()
+    context = BanditContext(patient_id="p1")
+    decision = bandit.select(context)
+    assert decision.digest_slot_local in ("08:00", "09:00", "10:00")
+    for slot in ("08:00", "09:00", "10:00", "20:00", "21:00"):
+        bandit.update(context, BanditAction("digest_time", slot), 1.0)
+    for locale in ("bn", "en"):
+        bandit.update(context, BanditAction("locale", locale), 0.5)
+    for tone in ("calm", "concise", "detailed"):
+        bandit.update(context, BanditAction("ux_tone", tone), 0.5)
+    evening = bandit.select(BanditContext(patient_id="p1", hour_of_day=21))
+    assert evening.digest_slot_local in ("20:00", "21:00")
 
 
 async def test_nightly_summary_attaches_p4_messages() -> None:
