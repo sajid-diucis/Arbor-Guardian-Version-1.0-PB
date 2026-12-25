@@ -127,6 +127,23 @@ services:
       mosquitto:
         condition: service_healthy
 
+  response-coordination:
+    build:
+      context: .
+      dockerfile: services/response_coordination/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/arbor
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      RESPONSE_TICK_S: "0.5"
+    ports:
+      - "127.0.0.1:8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+
 volumes:
   safety_gate_data: {}
   cloud_audit_data: {}

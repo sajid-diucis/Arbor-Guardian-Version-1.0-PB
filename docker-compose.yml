@@ -142,6 +142,22 @@ services:
       - mosquitto
     restart: unless-stopped
 
+  response_coordination:
+    build:
+      context: .
+      dockerfile: services/response_coordination/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://arbor:arbor@postgres:5432/arbor
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      RESPONSE_TICK_S: "2.0"
+    ports:
+      - "8002:8002"
+    depends_on:
+      - postgres
+      - mosquitto
+    restart: unless-stopped
+
 volumes:
   pgdata: {}
   stage1_data: {}
