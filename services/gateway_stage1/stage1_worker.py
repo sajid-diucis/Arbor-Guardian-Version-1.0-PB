@@ -30,6 +30,9 @@ TOPIC_P2_CHECK_ANSWER = "v1/+/+/safety/p2_check_answer"
 TICK_INTERVAL_S = 15.0
 P2_RECHECK_AFTER_MIN = 20.0
 P2_RECHECK_ESCALATE_AFTER_MIN = 10.0
+ACUTE_EVENT_TYPES = frozenset(
+    {"sos", "fall_detected", "bangla_help_kws", "acoustic_impact", "vocal_distress"}
+)
 
 
 class Stage1Worker:
@@ -55,6 +58,7 @@ class Stage1Worker:
         self._last_seen: dict[str, float] = {}
         self._mini_ups: dict[str, bool] = {}
         self._seq_no: dict[str, int] = {}
+        self._last_accepted_seq: dict[str, int] = {}
         self._acute_episodes: dict[str, tuple[str, float]] = {}
         self._acute_group_window_s = 30.0
         self.sessions: SleepSessionTracker = session_tracker or SleepSessionTracker()
@@ -75,6 +79,30 @@ class Stage1Worker:
         value = self._seq_no.get(key, 0) + 1
         self._seq_no[key] = value
         return value
+
+    def _is_acute_payload(self, data: dict[str, Any]) -> bool:
+        severity = str(data.get("severity", "")).upper()
+        event_type = str(data.get("event_type", "")).lower()
+        return severity in {"P1", "P2"} or event_type in ACUTE_EVENT_TYPES
+
+    def _stale_routine(self, payload: dict[str, Any]) -> tuple[bool, str]:
+        # A routine message older than the last accepted one from the same device
+        # must not change bed state or timers: a delayed "in bed" cannot close an
+        # absence episode and restart the P2/P1 clock. Acute messages always pass.
+        data = payload.get("data", payload)
+        device_id = str(data.get("device_id", "bedroom-node-001"))
+        seq_raw = data.get("seq_no")
+        if seq_raw is None or self._is_acute_payload(data):
+            return False, device_id
+        try:
+            seq_no = int(seq_raw)
+        except (TypeError, ValueError):
+            return False, device_id
+        last = self._last_accepted_seq.get(device_id)
+        if last is not None and seq_no < last:
+            return True, device_id
+        self._last_accepted_seq[device_id] = seq_no if last is None else max(last, seq_no)
+        return False, device_id
 
     def record_heartbeat(self, hub_id: str, *, mini_ups_on: bool, now: float) -> None:
         self._last_seen[hub_id] = now
@@ -245,6 +273,9 @@ class Stage1Worker:
         self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
     ) -> tuple[AlertDetail | None, str]:
         effective_now = now or self._now_local()
+        stale, device_id = self._stale_routine(payload)
+        if stale:
+            return None, device_id
         state, device_id = self._parse_state(tenant, patient, payload, effective_now)
         key = self._hub_key(tenant, patient)
         session = self.sessions.current(key)

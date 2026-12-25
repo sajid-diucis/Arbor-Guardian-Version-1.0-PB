@@ -1,98 +1,337 @@
 #include <Arduino.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
+#include <WiFiClient.h>
+#include <DHT.h>
 
-#include "audio_ring_buffer.h"
+#include <algorithm>
+#include <cstddef>
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include "bed_sensor.h"
+#include "config.h"
+#include "device_crypto.h"
+#include "pending_queue.h"
 #include "pin_config.h"
+#include "secrets.h"
+#include "telemetry_message.h"
 
 namespace {
 
-constexpr uint32_t kRoutineTelemetryPeriodMs = 5 * 60 * 1000U;
-constexpr uint32_t kHeartbeatPeriodMs = 60 * 1000U;
+using arbor::bedroom_node::BedCalibration;
+using arbor::bedroom_node::BedPresence;
+using arbor::bedroom_node::BedPresenceTracker;
+using arbor::bedroom_node::EdgeIdentity;
+using arbor::bedroom_node::PendingQueue;
+using arbor::bedroom_node::TelemetryMessage;
 
-const char* kWifiSsid = "ARBOR_SSID";
-const char* kWifiPass = "ARBOR_PASS";
-const char* kBlynkToken = "BLYNK_TOKEN";
-const char* kBlynkHost = "blynk.cloud";
+DHT g_dht(arbor::bedroom_node::PIN_DHT22, DHT22);
+BedPresenceTracker g_bed(arbor::bedroom_node::kBedDebounceMs);
+EdgeIdentity g_identity;
+Preferences g_edge_prefs;
+Preferences g_seq_prefs;
+Preferences g_cal_prefs;
 
-arbor::bedroom_node::AudioRingBuffer g_audio;
+uint64_t g_seq = 1;
+uint64_t g_seq_watermark = 1;
+uint32_t g_last_telem_ms = 0;
 bool g_privacy_paused = false;
-
-void set_status_led(bool privacy_paused) {
-    digitalWrite(arbor::bedroom_node::PIN_STATUS_LED, privacy_paused ? HIGH : LOW);
-}
+PendingQueue g_pending(arbor::bedroom_node::kPendingQueueCapacity);
 
 bool read_privacy_toggle() {
     return digitalRead(arbor::bedroom_node::PIN_PRIVACY_SW) == LOW;
 }
 
-void blynk_write_pin(const char* pin, float value) {
-    WiFiClientSecure client;
-    client.setInsecure();
-    HTTPClient http;
-    String url = String("https://") + kBlynkHost + "/external/api/update?token=" +
-                 kBlynkToken + "&" + pin + "=" + String(value, 2);
-    if (!http.begin(client, url)) {
-        return;
-    }
-    http.GET();
-    http.end();
+void set_status_led(bool privacy_paused) {
+    digitalWrite(arbor::bedroom_node::PIN_STATUS_LED, privacy_paused ? HIGH : LOW);
 }
 
-void send_routine_telemetry() {
-    if (g_privacy_paused) {
-        return;
+uint64_t next_seq_no() {
+    const uint64_t value = g_seq;
+    g_seq += 1;
+    if (g_seq + 16 >= g_seq_watermark) {
+        g_seq_watermark = g_seq + arbor::bedroom_node::kSeqBlockSize;
+        g_seq_prefs.putULong64("next", g_seq_watermark);
     }
-    blynk_write_pin("v0", 0.0f);
+    return value;
 }
 
-void send_heartbeat() {
-    WiFiClientSecure client;
-    client.setInsecure();
+String gateway_url() {
+    return String("http://") + arbor::bedroom_node::secrets::kGatewayAddr + String(":") +
+           String(arbor::bedroom_node::secrets::kGatewayPort) + String("/api/v1/ingest");
+}
+
+bool http_post_canonical(const std::string& body, const std::string& signature_b64) {
+    WiFiClient client;
     HTTPClient http;
-    String url = String("https://") + kBlynkHost + "/external/api/update?token=" +
-                 kBlynkToken + "&v1=1";
-    if (!http.begin(client, url)) {
+    client.setTimeout(5000);
+    if (!http.begin(client, gateway_url())) {
+        return false;
+    }
+    http.addHeader("Content-Type", "application/json");
+    http.addHeader("X-Payload-Signature", String(signature_b64.c_str()));
+    const int status = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(body.data())), body.size());
+    http.end();
+    return status == 202;
+}
+
+bool sign_text(const std::string& text, std::string& signature_b64) {
+    return arbor::bedroom_node::edge_sign_canonical(g_identity, text.data(), text.size(),
+                                                    signature_b64);
+}
+
+void flush_pending() {
+    if (!g_identity.ready || WiFi.status() != WL_CONNECTED) {
         return;
     }
-    http.GET();
-    http.end();
+    // Oldest first: replay bed-state transitions in the order they happened so a
+    // stale "in bed" cannot overtake a later "out of bed" and restart a timer.
+    while (!g_pending.empty()) {
+        const std::string body = g_pending.front().body;
+        std::string signature_b64;
+        if (!sign_text(body, signature_b64)) {
+            return;
+        }
+        if (!http_post_canonical(body, signature_b64)) {
+            return;
+        }
+        g_pending.pop_front();
+    }
+}
+
+float read_restlessness_idx() {
+    const int raw = analogRead(arbor::bedroom_node::PIN_PIEZO_ADC);
+    return std::min(1.0f, std::max(0.0f, static_cast<float>(raw) / 4095.0f));
+}
+
+std::optional<float> dht_temperature() {
+    const float value = g_dht.readTemperature();
+    return std::isnan(value) ? std::nullopt : std::optional<float>(value);
+}
+
+std::optional<float> dht_humidity() {
+    const float value = g_dht.readHumidity();
+    return std::isnan(value) ? std::nullopt : std::optional<float>(value);
+}
+
+std::optional<bool> bed_present_value() {
+    switch (g_bed.state()) {
+        case BedPresence::IN_BED:
+            return std::optional<bool>(true);
+        case BedPresence::OUT_OF_BED:
+            return std::optional<bool>(false);
+        case BedPresence::UNKNOWN:
+        default:
+            return std::nullopt;
+    }
+}
+
+std::string build_message() {
+    TelemetryMessage message;
+    message.device_id = arbor::bedroom_node::kDeviceId;
+    message.tenant_id = arbor::bedroom_node::kTenantId;
+    message.patient_id = arbor::bedroom_node::kPatientId;
+    message.telemetry_origin = arbor::bedroom_node::kTelemetryOrigin;
+    message.seq_no = next_seq_no();
+    message.bed_present = bed_present_value();
+    message.restlessness_idx = std::optional<float>(read_restlessness_idx());
+    message.temp_c = dht_temperature();
+    message.humidity_pct = dht_humidity();
+    message.privacy_paused = false;
+    return arbor::bedroom_node::build_canonical_json(message);
+}
+
+void send_or_queue(const std::string& body, bool acute) {
+    // Never let a live message overtake queued ones: drain the queue first so the
+    // gateway always sees messages in seq_no order.
+    if (g_pending.empty() && g_identity.ready && WiFi.status() == WL_CONNECTED) {
+        std::string signature_b64;
+        if (sign_text(body, signature_b64) && http_post_canonical(body, signature_b64)) {
+            return;
+        }
+    }
+    g_pending.push(body, acute);
+}
+
+void ensure_wifi() {
+    if (WiFi.status() == WL_CONNECTED) {
+        return;
+    }
+    static uint32_t last_attempt_ms = 0;
+    const uint32_t now = millis();
+    if (now - last_attempt_ms >= 10000) {
+        last_attempt_ms = now;
+        WiFi.disconnect();
+        WiFi.begin(arbor::bedroom_node::secrets::kWifiSsid,
+                   arbor::bedroom_node::secrets::kWifiPass);
+    }
+}
+
+bool await_serial_ok() {
+    while (true) {
+        if (!Serial.available()) {
+            delay(20);
+            continue;
+        }
+        const String line = Serial.readStringUntil('\n');
+        if (line == "ok" || line == "OK") {
+            return true;
+        }
+        if (line == "cancel") {
+            return false;
+        }
+    }
+}
+
+uint16_t stable_adc(int pin) {
+    std::vector<uint16_t> samples;
+    samples.reserve(arbor::bedroom_node::kCalibrationSamples);
+    for (uint32_t index = 0; index < arbor::bedroom_node::kCalibrationSamples; ++index) {
+        samples.push_back(static_cast<uint16_t>(analogRead(pin)));
+        delay(20);
+    }
+    std::sort(samples.begin(), samples.end());
+    return samples[samples.size() / 2];
+}
+
+void calibrate_bed() {
+    Serial.println("Calibration: clear the bed, then send 'ok'. Send 'cancel' to abort.");
+    if (!await_serial_ok()) {
+        Serial.println("Calibration cancelled.");
+        return;
+    }
+    const uint16_t empty = stable_adc(arbor::bedroom_node::PIN_FSR406_ADC);
+    Serial.printf("Empty reading: %u. Now lie in bed normally, then send 'ok'.\n", empty);
+    if (!await_serial_ok()) {
+        Serial.println("Calibration cancelled.");
+        return;
+    }
+    const uint16_t occupied = stable_adc(arbor::bedroom_node::PIN_FSR406_ADC);
+
+    BedCalibration calibration;
+    calibration.empty_raw = empty;
+    calibration.occupied_raw = occupied;
+    if (!calibration.valid()) {
+        Serial.println("Calibration rejected: occupied reading must exceed empty by more than 50.");
+        return;
+    }
+    g_cal_prefs.putUShort("empty", empty);
+    g_cal_prefs.putUShort("occupied", occupied);
+    g_bed.set_calibration(calibration);
+    Serial.printf("Calibrated empty=%u occupied=%u in_threshold=%u out_threshold=%u fault_max=%u\n",
+                  empty, occupied, calibration.in_bed_threshold(),
+                  calibration.out_of_bed_threshold(), calibration.fault_max());
+}
+
+void poll_serial() {
+    static String line;
+    while (Serial.available()) {
+        const char ch = static_cast<char>(Serial.read());
+        if (ch == '\n' || ch == '\r') {
+            if (line.length() > 0) {
+                if (line == "calibrate") {
+                    calibrate_bed();
+                } else if (line == "status") {
+                    Serial.printf("privacy=%s bed=%d seq=%llu pending=%u\n",
+                                  g_privacy_paused ? "on" : "off",
+                                  static_cast<int>(g_bed.state()),
+                                  static_cast<unsigned long long>(g_seq - 1),
+                                  static_cast<unsigned int>(g_pending.size()));
+                }
+                line = "";
+            }
+        } else if (line.length() < 64) {
+            line += ch;
+        }
+    }
 }
 
 }  // namespace
 
 void setup() {
     Serial.begin(115200);
+
+    pinMode(arbor::bedroom_node::PIN_FSR406_ADC, INPUT);
+    pinMode(arbor::bedroom_node::PIN_PIEZO_ADC, INPUT);
     pinMode(arbor::bedroom_node::PIN_PRIVACY_SW, INPUT_PULLUP);
     pinMode(arbor::bedroom_node::PIN_STATUS_LED, OUTPUT);
-    set_status_led(false);
-    WiFi.begin(kWifiSsid, kWifiPass);
-    while (WiFi.status() != WL_CONNECTED) {
-        delay(200);
+    digitalWrite(arbor::bedroom_node::PIN_STATUS_LED, LOW);
+    g_dht.begin();
+
+    g_cal_prefs.begin("cal", false);
+    BedCalibration calibration;
+    calibration.empty_raw = g_cal_prefs.getUShort("empty", 0);
+    calibration.occupied_raw = g_cal_prefs.getUShort("occupied", 0);
+    if (calibration.valid()) {
+        g_bed.set_calibration(calibration);
     }
+
+    g_identity.init();
+    unsigned char raw_private[32] = {0};
+    g_edge_prefs.begin("edge", false);
+    const size_t stored_len = g_edge_prefs.getBytes("key", raw_private, sizeof(raw_private));
+    if (stored_len != sizeof(raw_private)) {
+        if (!arbor::bedroom_node::edge_identity_generate(raw_private)) {
+            Serial.println("EDGE KEY: GENERATE FAILED");
+        } else {
+            g_edge_prefs.putBytes("key", raw_private, sizeof(raw_private));
+        }
+    }
+    if (!arbor::bedroom_node::edge_identity_ensure(g_identity, raw_private,
+                                                   sizeof(raw_private))) {
+        Serial.println("EDGE KEY: FAILED");
+    } else {
+        unsigned char public_pem[256] = {0};
+        if (arbor::bedroom_node::edge_identity_public_pem(g_identity, public_pem,
+                                                          sizeof(public_pem))) {
+            Serial.println("EDGE PUBLIC KEY:");
+            Serial.println(reinterpret_cast<const char*>(public_pem));
+        }
+    }
+
+    g_seq_prefs.begin("seq", false);
+    g_seq = g_seq_prefs.getULong64("next", 1);
+    g_seq_watermark = g_seq + arbor::bedroom_node::kSeqBlockSize;
+    g_seq_prefs.putULong64("next", g_seq_watermark);
+
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(arbor::bedroom_node::secrets::kWifiSsid, arbor::bedroom_node::secrets::kWifiPass);
 }
 
 void loop() {
+    poll_serial();
+    ensure_wifi();
+
     const bool privacy_now = read_privacy_toggle();
     if (privacy_now != g_privacy_paused) {
         g_privacy_paused = privacy_now;
         set_status_led(g_privacy_paused);
+        if (!g_privacy_paused) {
+            g_last_telem_ms = millis();
+        }
     }
 
-    static uint32_t last_routine_ms = millis();
-    static uint32_t last_heartbeat_ms = millis();
+    if (g_privacy_paused) {
+        delay(50);
+        return;
+    }
+
     const uint32_t now = millis();
+    const BedPresence previous = g_bed.state();
+    const uint16_t bed_raw = static_cast<uint16_t>(analogRead(arbor::bedroom_node::PIN_FSR406_ADC));
+    const BedPresence current = g_bed.observe(bed_raw, now);
+    const bool bed_changed = current != previous;
 
-    if (!g_privacy_paused && now - last_routine_ms >= kRoutineTelemetryPeriodMs) {
-        last_routine_ms = now;
-        send_routine_telemetry();
-    }
-    if (now - last_heartbeat_ms >= kHeartbeatPeriodMs) {
-        last_heartbeat_ms = now;
-        send_heartbeat();
+    if (bed_changed || now - g_last_telem_ms >= arbor::bedroom_node::kRoutineTelemetryMs) {
+        g_last_telem_ms = now;
+        send_or_queue(build_message(), false);
     }
 
-    g_audio.secure_zero();
-    delay(100);
+    if (!g_pending.empty()) {
+        flush_pending();
+    }
+    delay(20);
 }

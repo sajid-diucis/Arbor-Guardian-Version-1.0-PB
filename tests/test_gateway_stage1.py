@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -163,3 +164,76 @@ def test_emg_never_classified_outside_attended_daytime() -> None:
     attended_alert = engine.classify(attended)
     assert attended_alert is not None
     assert attended_alert.severity == "P2"
+
+
+DHAKA = ZoneInfo("Asia/Dhaka")
+NIGHT = datetime(2026, 1, 1, 22, 0, tzinfo=DHAKA)
+
+
+def _leave_bed(worker: Stage1Worker, device: str, exit_at: datetime) -> None:
+    worker._classify(
+        "t", "p", {"device_id": device, "seq_no": 1, "bed_present": True},
+        exit_at - timedelta(minutes=30),
+    )
+    worker._classify(
+        "t", "p", {"device_id": device, "seq_no": 2, "bed_present": True},
+        exit_at - timedelta(minutes=5),
+    )
+    worker._classify(
+        "t", "p", {"device_id": device, "seq_no": 3, "bed_present": False}, exit_at
+    )
+
+
+def test_stale_in_bed_does_not_move_p2_or_p1() -> None:
+    worker = Stage1Worker("sha256:test")
+    device = "bed-001"
+    exit_at = NIGHT + timedelta(hours=1)
+    _leave_bed(worker, device, exit_at)
+    session = worker.sessions.current("t/p")
+    assert session.state == "ABSENT"
+    event_id = session.event_id
+    bed_exit_at = session.bed_exit_at
+
+    # An old "in bed" (seq 2 < last accepted 3) arrives 10 minutes after leaving.
+    stale = worker._classify(
+        "t", "p", {"device_id": device, "seq_no": 2, "bed_present": True},
+        exit_at + timedelta(minutes=10),
+    )
+    assert stale is None
+    session = worker.sessions.current("t/p")
+    assert session.state == "ABSENT"
+    assert session.event_id == event_id
+    assert session.bed_exit_at == bed_exit_at
+
+    # P2 and P1 still fire on the original absence schedule.
+    p2 = worker._classify(
+        "t", "p", {"device_id": device, "seq_no": 4, "bed_present": False},
+        exit_at + timedelta(minutes=12),
+    )
+    assert p2 is not None and p2.code == "P2_CHECK"
+    p1 = worker._classify(
+        "t", "p", {"device_id": device, "seq_no": 5, "bed_present": False},
+        exit_at + timedelta(minutes=21),
+    )
+    assert p1 is not None and p1.severity == "P1"
+
+
+def test_acute_bypasses_seq_guard() -> None:
+    worker = Stage1Worker("sha256:test")
+    device = "bed-002"
+    exit_at = NIGHT + timedelta(hours=1)
+    _leave_bed(worker, device, exit_at)
+
+    acute = worker._classify(
+        "t", "p",
+        {
+            "device_id": device,
+            "seq_no": 1,
+            "event_id": "evt-sos",
+            "event_type": "sos",
+            "bed_present": False,
+            "wristband_sos": True,
+        },
+        exit_at + timedelta(minutes=1),
+    )
+    assert acute is not None and acute.severity == "P1"

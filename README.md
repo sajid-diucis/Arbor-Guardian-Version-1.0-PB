@@ -8,6 +8,7 @@ Arbor Guardian is a home safety system that watches over a person at home and ca
 - Bed exit → gentle Bangla voice check → P1 alert, with one event id through the whole path.
 - Internet failure falls back to the GSM modem, and the alert syncs to the cloud when the internet returns.
 - ECDSA-signed gateway-to-cloud delivery, consent rules, and the quiet "up for the day" family SMS.
+- ESP32-S3 reference firmware for Version 1: builds and passes tests on a computer.
 
 **Not yet tested on hardware:**
 - Real ESP32-S3 bed sensor, SIM7600 GSM modem, wristband, microphone, and real phone calls and SMS.

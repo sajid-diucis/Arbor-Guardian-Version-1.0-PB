@@ -34,6 +34,21 @@ jobs:
       - run: pytest -q
       - run: python scripts/demo_alert_path.py --simulated
 
+  firmware-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('firmware/esp32s3_bedroom_node/platformio.ini') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install platformio
+      - run: cp firmware/esp32s3_bedroom_node/include/secrets.example.h firmware/esp32s3_bedroom_node/include/secrets.h
+      - run: pio run -d firmware/esp32s3_bedroom_node
+
   e2e-docker:
     runs-on: ubuntu-latest
     steps:
@@ -62,9 +77,41 @@ jobs:
           open("ci_keystore/gate_ecdsa_priv.pem", "w", encoding="utf-8").write(priv)
           open("ci_keystore/gate_ecdsa_pub.pem", "w", encoding="utf-8").write(pub)
           PY
+      - name: Generate edge device key and registry entry
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from cryptography.hazmat.primitives.asymmetric import ec
+          from cryptography.hazmat.primitives import serialization
+
+          key = ec.generate_private_key(ec.SECP256R1())
+          priv = key.private_bytes(
+              serialization.Encoding.PEM,
+              serialization.PrivateFormat.PKCS8,
+              serialization.NoEncryption(),
+          ).decode()
+          pub = key.public_key().public_bytes(
+              serialization.Encoding.PEM,
+              serialization.PublicFormat.SubjectPublicKeyInfo,
+          ).decode()
+          Path("ci_keystore").mkdir(exist_ok=True)
+          Path("ci_keystore/edge_ecdsa_priv.pem").write_text(priv, encoding="utf-8")
+          Path("ci_keystore/edge_ecdsa_pub.pem").write_text(pub, encoding="utf-8")
+
+          registry_path = Path("device_registry.json")
+          registry = json.loads(registry_path.read_text(encoding="utf-8"))
+          registry["esp32s3-ci-bed-001"] = {
+              "public_key_pem": pub,
+              "patient_id": "p-e",
+              "tenant_id": "t",
+              "telemetry_origin": "EDGE_MQTT",
+          }
+          registry_path.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
+          PY
       - name: Start broker and services with the cloud down
         run: |
-          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate care-pathway
+          docker compose -f docker-compose.ci.yml up -d --build postgres redis mosquitto stage1 safety-gate ingestion care-pathway
       - name: Seed gateway public key
         run: |
           ready=0
@@ -85,6 +132,9 @@ jobs:
           INSERT INTO device_registry (device_id, public_key_pem)
           VALUES ('gateway-main', \$gate\$$(cat ci_keystore/gate_ecdsa_pub.pem)\$gate\$)
           ON CONFLICT (device_id) DO UPDATE SET public_key_pem = EXCLUDED.public_key_pem;
+          INSERT INTO patient_consent (patient_id, consent_status)
+          VALUES ('p-e', 'ACTIVE')
+          ON CONFLICT (patient_id) DO UPDATE SET consent_status = EXCLUDED.consent_status;
           SQL
       - name: Wait for the MQTT broker
         run: |
@@ -139,6 +189,23 @@ jobs:
           [ "$calls" = "2" ] || { echo "expected calls to stay at 2, got $calls"; exit 1; }
       - name: Online case C
         run: python scripts/ci_phase1_docker.py --cases c
+      - name: Wait for the ingestion adapter
+        run: |
+          for _ in {1..60}; do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose -f docker-compose.ci.yml logs ingestion --no-color | tail -80
+          exit 1
+      - name: Online case E (signed ingest to Stage 1 to P1)
+        run: |
+          before=$(docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" || true)
+          EDGE_PRIV_PEM=ci_keystore/edge_ecdsa_priv.pem python scripts/ci_phase1_docker.py --cases e
+          after=$(docker compose -f docker-compose.ci.yml logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" || true)
+          added=$((after - before))
+          [ "$added" = "2" ] || { echo "expected 2 new cloud calls for case E, got $added"; exit 1; }
       - name: Care pathway full run
         run: python scripts/care_pathway_trace.py
       - name: Check the care pathway trace and FHIR file
