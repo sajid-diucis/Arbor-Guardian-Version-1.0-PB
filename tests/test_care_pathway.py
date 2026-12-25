@@ -31,6 +31,7 @@ class FakeStore:
         self.follow_ups: list[dict[str, Any]] = []
         self.pool = None
         self.explanation: dict[str, Any] | None = None
+        self.daytime_reports: dict[str, dict[str, Any]] = {}
 
     async def ensure_schema(self) -> None:
         return None
@@ -41,16 +42,43 @@ class FakeStore:
         return record
 
     async def create_danger_report(
-        self, patient_id: str, answers: dict[str, str], result: str
+        self,
+        patient_id: str,
+        answers: dict[str, str],
+        result: str,
+        daytime_report_id: str | None = None,
+        confirmation_status: str | None = None,
     ) -> dict[str, Any]:
         record = {
             "report_id": "report-1",
             "patient_id": patient_id,
             "answers": answers,
             "result": result,
+            "daytime_report_id": daytime_report_id,
+            "confirmation_status": confirmation_status,
         }
         self.danger_reports.append(record)
         return record
+
+    async def create_daytime_report(
+        self, patient_id: str, transcript_bn: str, confidence: float
+    ) -> dict[str, Any]:
+        record = {
+            "report_id": f"daytime-{len(self.daytime_reports) + 1}",
+            "patient_id": patient_id,
+            "transcript_bn": transcript_bn,
+            "confidence": confidence,
+            "status": "PENDING_CONFIRMATION",
+        }
+        self.daytime_reports[record["report_id"]] = record
+        return record
+
+    async def get_daytime_report(self, report_id: str) -> dict[str, Any] | None:
+        return self.daytime_reports.get(report_id)
+
+    async def set_daytime_report_status(self, report_id: str, status: str) -> None:
+        if report_id in self.daytime_reports:
+            self.daytime_reports[report_id]["status"] = status
 
     async def create_level(
         self, patient_id: str, severity: str, rule_set: str, incident_id: str | None

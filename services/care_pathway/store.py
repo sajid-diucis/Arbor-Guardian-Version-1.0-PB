@@ -103,6 +103,22 @@ _SCHEMA = (
     CREATE INDEX IF NOT EXISTS incident_records_patient_idx
         ON incident_records (patient_id, occurred_at);
     """,
+    """
+    CREATE TABLE IF NOT EXISTS care_daytime_reports (
+        report_id UUID PRIMARY KEY,
+        patient_id TEXT NOT NULL,
+        transcript_bn TEXT NOT NULL,
+        confidence REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'PENDING_CONFIRMATION',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    """,
+    """
+    ALTER TABLE care_danger_reports ADD COLUMN IF NOT EXISTS daytime_report_id TEXT;
+    """,
+    """
+    ALTER TABLE care_danger_reports ADD COLUMN IF NOT EXISTS confirmation_status TEXT;
+    """,
 )
 
 
@@ -174,26 +190,75 @@ class CarePathwayStore:
         return {**intake, "intake_id": intake_id, "created_at": _now().isoformat()}
 
     async def create_danger_report(
-        self, patient_id: str, answers: dict[str, str], result: str
+        self,
+        patient_id: str,
+        answers: dict[str, str],
+        result: str,
+        daytime_report_id: str | None = None,
+        confirmation_status: str | None = None,
     ) -> dict[str, Any]:
         report_id = str(uuid.uuid4())
         async with self.pool.acquire() as conn:
             await conn.execute(
                 """
-                INSERT INTO care_danger_reports (report_id, patient_id, answers, result)
-                VALUES ($1,$2,$3,$4)
+                INSERT INTO care_danger_reports (
+                    report_id, patient_id, answers, result, daytime_report_id, confirmation_status
+                )
+                VALUES ($1,$2,$3,$4,$5,$6)
                 """,
                 report_id,
                 patient_id,
                 json.dumps(answers, ensure_ascii=False),
                 result,
+                daytime_report_id,
+                confirmation_status,
             )
         return {
             "report_id": report_id,
             "patient_id": patient_id,
             "answers": answers,
             "result": result,
+            "daytime_report_id": daytime_report_id,
+            "confirmation_status": confirmation_status,
         }
+
+    async def create_daytime_report(
+        self, patient_id: str, transcript_bn: str, confidence: float
+    ) -> dict[str, Any]:
+        report_id = str(uuid.uuid4())
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO care_daytime_reports (report_id, patient_id, transcript_bn, confidence)
+                VALUES ($1,$2,$3,$4)
+                """,
+                report_id,
+                patient_id,
+                transcript_bn,
+                confidence,
+            )
+        return {
+            "report_id": report_id,
+            "patient_id": patient_id,
+            "transcript_bn": transcript_bn,
+            "confidence": confidence,
+            "status": "PENDING_CONFIRMATION",
+        }
+
+    async def get_daytime_report(self, report_id: str) -> dict[str, Any] | None:
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT * FROM care_daytime_reports WHERE report_id = $1", report_id
+            )
+        return _row(row)
+
+    async def set_daytime_report_status(self, report_id: str, status: str) -> None:
+        async with self.pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE care_daytime_reports SET status = $1 WHERE report_id = $2",
+                status,
+                report_id,
+            )
 
     async def create_level(
         self, patient_id: str, severity: str, rule_set: str, incident_id: str | None
