@@ -99,6 +99,8 @@ jobs:
       - run: g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_wristband_sos.cpp -o /tmp/test_wristband_sos
       - run: /tmp/test_wristband_sos
       - run: gcc -std=c11 -ffreestanding -fno-builtin -Wall -Wextra -Werror -I firmware/tests/zephyr_stubs -I firmware/nrf52840_wristband/include -c firmware/nrf52840_wristband/src/main.c -o /tmp/wristband_main.o
+      - run: g++ -std=c++17 -O2 -Wall -Werror -I firmware/esp32s3_bedroom_node/include firmware/tests/test_inmp441_mic.cpp firmware/esp32s3_bedroom_node/src/telemetry_message.cpp -o /tmp/test_inmp441
+      - run: /tmp/test_inmp441
 
   ai-governance:
     runs-on: ubuntu-latest

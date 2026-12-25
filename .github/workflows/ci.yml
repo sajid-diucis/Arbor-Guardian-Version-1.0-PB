@@ -55,6 +55,8 @@ jobs:
       - run: pip install platformio
       - run: cp firmware/esp32s3_bedroom_node/include/secrets.example.h firmware/esp32s3_bedroom_node/include/secrets.h
       - run: pio run -d firmware/esp32s3_bedroom_node
+      - run: g++ -std=c++17 -O2 -Wall -Werror -I firmware/esp32s3_bedroom_node/include firmware/tests/test_inmp441_mic.cpp firmware/esp32s3_bedroom_node/src/telemetry_message.cpp -o /tmp/test_inmp441
+      - run: /tmp/test_inmp441
 
   e2e-docker:
     runs-on: ubuntu-latest

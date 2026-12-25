@@ -14,6 +14,7 @@
 #include "bed_sensor.h"
 #include "config.h"
 #include "device_crypto.h"
+#include "inmp441_mic.h"
 #include "pending_queue.h"
 #include "pin_config.h"
 #include "secrets.h"
@@ -25,6 +26,7 @@ using arbor::bedroom_node::BedCalibration;
 using arbor::bedroom_node::BedPresence;
 using arbor::bedroom_node::BedPresenceTracker;
 using arbor::bedroom_node::EdgeIdentity;
+using arbor::bedroom_node::Inmp441Mic;
 using arbor::bedroom_node::PendingQueue;
 using arbor::bedroom_node::TelemetryMessage;
 
@@ -40,6 +42,8 @@ uint64_t g_seq_watermark = 1;
 uint32_t g_last_telem_ms = 0;
 bool g_privacy_paused = false;
 PendingQueue g_pending(arbor::bedroom_node::kPendingQueueCapacity);
+Inmp441Mic g_mic(arbor::bedroom_node::PIN_INMP441_SCK, arbor::bedroom_node::PIN_INMP441_WS,
+                 arbor::bedroom_node::PIN_INMP441_SD, arbor::bedroom_node::inmp441_i2s_read);
 
 bool read_privacy_toggle() {
     return digitalRead(arbor::bedroom_node::PIN_PRIVACY_SW) == LOW;
@@ -235,11 +239,12 @@ void poll_serial() {
                 if (line == "calibrate") {
                     calibrate_bed();
                 } else if (line == "status") {
-                    Serial.printf("privacy=%s bed=%d seq=%llu pending=%u\n",
+                    Serial.printf("privacy=%s bed=%d seq=%llu pending=%u sound_model=%s\n",
                                   g_privacy_paused ? "on" : "off",
                                   static_cast<int>(g_bed.state()),
                                   static_cast<unsigned long long>(g_seq - 1),
-                                  static_cast<unsigned int>(g_pending.size()));
+                                  static_cast<unsigned int>(g_pending.size()),
+                                  Inmp441Mic::sound_model_status());
                 }
                 line = "";
             }
@@ -260,6 +265,14 @@ void setup() {
     pinMode(arbor::bedroom_node::PIN_STATUS_LED, OUTPUT);
     digitalWrite(arbor::bedroom_node::PIN_STATUS_LED, LOW);
     g_dht.begin();
+
+    if (arbor::bedroom_node::inmp441_i2s_begin(g_mic.sck_pin(), g_mic.ws_pin(), g_mic.sd_pin())) {
+        Serial.println("INMP441: I2S ready (SCK=15 WS=16 SD=17)");
+    } else {
+        Serial.println("INMP441: I2S init failed");
+    }
+    Serial.printf("SOUND_MODEL: %s (no sound model)\n", Inmp441Mic::sound_model_status());
+    Serial.println("NO_SOUND_MODEL: no sound events will be raised; raw audio never leaves the device");
 
     g_cal_prefs.begin("cal", false);
     BedCalibration calibration;
@@ -315,9 +328,12 @@ void loop() {
     }
 
     if (g_privacy_paused) {
+        g_mic.purge();
         delay(50);
         return;
     }
+
+    g_mic.poll_and_purge();
 
     const uint32_t now = millis();
     const BedPresence previous = g_bed.state();
