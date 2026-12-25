@@ -132,6 +132,9 @@ jobs:
           INSERT INTO device_registry (device_id, public_key_pem)
           VALUES ('gateway-main', \$gate\$$(cat ci_keystore/gate_ecdsa_pub.pem)\$gate\$)
           ON CONFLICT (device_id) DO UPDATE SET public_key_pem = EXCLUDED.public_key_pem;
+          INSERT INTO patient_consent (patient_id, consent_status)
+          VALUES ('p-e', 'ACTIVE')
+          ON CONFLICT (patient_id) DO UPDATE SET consent_status = EXCLUDED.consent_status;
           SQL
       - name: Wait for the MQTT broker
         run: |
