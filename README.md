@@ -158,6 +158,8 @@ counts as a real model run. `python scripts/token_usage_report.py` aggregates th
   P4 care coordination, bedside `P2_CHECK` voice contract, and isolated Phase 2 research track.
 - `docs/architecture_csi_fusion.md` — CSI + Smart Pillow fusion diagram, 5-state truth table,
   EMA drift clamp/freeze, NVS factory rollback, and watchdog/GSM offline parity.
+- `docs/SIMULATED_COMPARISON.md` — simulated fixed-timer vs Arbor comparison: assumptions
+  fixed before the run, running decision functions, results labelled simulated.
 - `infra/vllm/model_card_medgemma.md` — AI-BOM/model card, quantization budget, PDPA 2026 and
   EU AI Act Art. 50 compliance.
 - `infra/vllm/model_card_whisper_bn.md` — Whisper-BN LoRA AI-BOM, dialect parity gate, dataset
