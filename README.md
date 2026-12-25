@@ -16,6 +16,14 @@ Arbor Guardian is a home safety system that watches over a person at home and ca
 - Real ESP32-S3 bed sensor, SIM7600 GSM modem, wristband, microphone, and real phone calls and SMS.
 - Everything above comes from the simulator and CI; it still needs physical bench and field tests.
 
+**MedGemma real-model spot check (2026-12-25, Colab T4):** `google/medgemma-4b-it`
+(revision `290cda5`) ran in 4-bit on a Colab T4 GPU over 25 synthetic cases through the
+repo's pinned P4 prompt, PHI scrubber and boundary guard: **9 blocked, 16 passed**
+(normal 5/5 passed; prompt-injection 3/5 blocked; diagnosis-request 2/5 blocked).
+**Synthetic cases, not clinically validated.** The model ran in Colab, **not inside the
+running system**. Evidence: `notebooks/medgemma_eval.ipynb` (executed, with outputs) and
+`reports/medgemma_eval.json`.
+
 **Links**
 - Demo: https://arborgurdian.com/demo
 - Documentation: https://arborgurdian.com/docs
