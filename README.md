@@ -57,6 +57,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | LangGraph + 4 FastMCP Servers | `services/ai_governance/langgraph_agent.py`, `services/ai_governance/mcp_servers.py` | `tests/e2e/test_full_v36_system.py` |
 | Actuation Worker (sole fan-out path) | `services/cloud_fast_track/actuation_worker.py` | `tests/test_cloud_fast_track.py` |
 | MedGemma P4 Brief Pipeline (non-diagnostic) | `services/medgemma_pipeline/`, `ml/medgemma/`, `infra/vllm/` | `tests/test_medgemma_pipeline.py`, `python ml/medgemma/eval_redteam.py --verify` |
+| Daytime voice report (consent/pause -> ASR -> PHI scrub -> guard -> confirm before triage; audio deleted; SOS never waits) | `services/care_pathway/daytime_report.py`, `services/care_pathway/main.py`, `services/voice_asr_pipeline/` | `tests/test_daytime_report_voice.py` (mock speech server) |
 | P4 Care Coordination Bandit / Drift / Nudges / Draft Appointments | `services/care_coordination/bandit_p4.py`, `services/care_coordination/drift_formatter.py`, `services/care_coordination/nudges.py`, `services/care_coordination/appointment.py` | `tests/test_reasoning_failure_modes.py`, `tests/test_v36_safety_invariants.py` |
 | Bounded `T_i,95` Anti-Reward-Hacking Clamp | `services/gateway_stage1/reward_clamp.py` | `tests/test_v36_safety_invariants.py` |
 | Interactive Bedside 2-Way `P2_CHECK` Voice State | `services/care_coordination/bedside_voice_state.py` | `tests/test_v36_safety_invariants.py` |

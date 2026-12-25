@@ -18,6 +18,11 @@ CALL_999 = "Phone 999 now"
 OFFER_CLINIC = "Offer a clinic visit"
 
 
+def normalize_answer(raw: object) -> str:
+    """Public yes/no/not-sure normaliser; anything unclear becomes "not sure"."""
+    return _normalize(raw)
+
+
 @dataclass(frozen=True)
 class DangerSign:
     key: str
