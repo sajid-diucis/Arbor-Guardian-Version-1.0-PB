@@ -13,9 +13,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+import asyncpg
 from explanation_agent import WINDOW_AFTER_MIN, WINDOW_BEFORE_MIN, parse_ts
 from explanation_audit import WormAuditLog
 from explanation_store import json_safe
+from note_search import build_embedder, search_confirmed_notes
 
 
 @dataclass
@@ -23,6 +25,7 @@ class IncidentEvidenceContext:
     pool: Any
     person_id: str
     audit: Any
+    embedder: Any = None
 
     def record_call(self, tool: str, arguments: dict[str, Any], rows: int) -> None:
         entry = {
@@ -113,6 +116,24 @@ async def personal_baseline(ctx: IncidentEvidenceContext) -> dict[str, Any]:
     return {"person_id": ctx.person_id, "baseline": baseline}
 
 
+async def search_notes(ctx: IncidentEvidenceContext, query: str) -> dict[str, Any]:
+    embedder = ctx.embedder if ctx.embedder is not None else build_embedder("fake")
+    async with ctx.pool.acquire() as conn:
+        async with conn.transaction(readonly=True):
+            try:
+                result = await search_confirmed_notes(conn, ctx.person_id, query, embedder)
+            except asyncpg.UndefinedTableError:
+                result = {
+                    "person_id": ctx.person_id,
+                    "query": query,
+                    "vector_candidates": 0,
+                    "keyword_candidates": 0,
+                    "results": [],
+                }
+    ctx.record_call("search_confirmed_notes", {"query": query}, len(result["results"]))
+    return result
+
+
 def _load_fastmcp() -> Any:
     from mcp.server.fastmcp import FastMCP  # type: ignore[attr-defined]
 
@@ -137,12 +158,14 @@ def create_incident_evidence_mcp(
     async def get_personal_baseline() -> dict[str, Any]:
         return await personal_baseline(ctx)
 
+    @mcp.tool(name="search_confirmed_notes")
+    async def search_confirmed_notes_tool(query: str) -> dict[str, Any]:
+        return await search_notes(ctx, query)
+
     return mcp
 
 
 def main() -> None:
-    import asyncpg
-
     person_id = os.getenv("PERSON_ID", "").strip()
     if not person_id:
         raise SystemExit("PERSON_ID must be set; the server fixes the person")
@@ -156,7 +179,10 @@ def main() -> None:
     async def run() -> None:
         pool = await asyncpg.create_pool(database_url, min_size=1, max_size=3)
         ctx = IncidentEvidenceContext(
-            pool=pool, person_id=person_id, audit=WormAuditLog(audit_path)
+            pool=pool,
+            person_id=person_id,
+            audit=WormAuditLog(audit_path),
+            embedder=build_embedder(os.getenv("EMBEDDER_MODE", "fake")),
         )
         mcp = create_incident_evidence_mcp(ctx, host=host, port=port)
         try:

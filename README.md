@@ -62,6 +62,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | Response Coordination Agent (post-alert LangGraph loop, PostgreSQL state) | `services/response_coordination/agent.py`, `services/response_coordination/response_store.py`, `services/response_coordination/mcp_server.py` | `tests/test_response_coordination.py`, `scripts/ci_response_coordination.py` |
 | Event Explanation Agent (post-alert LangGraph, BN/EN, record-locked lines) | `services/event_explanation/explanation_agent.py`, `services/event_explanation/main.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
 | incident_evidence_mcp (read-only, server-fixed person, audited) | `services/event_explanation/incident_evidence_mcp.py` | `tests/test_event_explanation.py`, `scripts/event_explanation_trace.py` |
+| Confirmed-note hybrid search (pgvector + keyword, BGE-M3, best 4 of 10+10) | `services/event_explanation/note_search.py`, `services/event_explanation/note_indexer.py` | `tests/test_note_search.py`, `scripts/note_search_benchmark.py`, `.github/workflows/bge-m3-search.yml` |
 
 ## Operational & Ethical Boundaries
 
