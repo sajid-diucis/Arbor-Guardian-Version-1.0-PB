@@ -18,6 +18,7 @@ if str(_SERVICES_ROOT) not in sys.path:
     sys.path.insert(0, str(_SERVICES_ROOT))
 
 from bathroom_time import LearnedBathroomTime  # noqa: E402
+from ble_sos import TOPIC_BLE_SOS, BleSosFrame, BleSosReceiver  # noqa: E402
 from common.bedside_voice import FINE_INTENT, P2CheckVoiceDialog  # noqa: E402
 from common.envelope import SafetyEnvelope  # noqa: E402
 from common.mqtt_tls import mqtt_tls_context  # noqa: E402
@@ -69,6 +70,7 @@ class Stage1Worker:
         self._episode_p1: set[str] = set()
         self._episode_fine: set[str] = set()
         self._last_sim_now: dict[str, datetime] = {}
+        self.ble_sos = BleSosReceiver(self)
         self._test_clock_from_payload = os.getenv("STAGE1_TEST_CLOCK_FROM_PAYLOAD", "") == "1"
         if self._test_clock_from_payload and os.getenv("SAFETY_ENV", "") == "production":
             raise RuntimeError("STAGE1_TEST_CLOCK_FROM_PAYLOAD is forbidden in production")
@@ -257,6 +259,24 @@ class Stage1Worker:
         self._note_p1_episode(key, alert)
         await self._publish_envelope(client, tenant, patient, device_id, alert, event_id=event_id)
 
+    async def _handle_ble_sos(
+        self, client: aiomqtt.Client, tenant: str, patient: str, raw: str
+    ) -> None:
+        try:
+            frame = BleSosFrame.model_validate_json(raw)
+        except ValueError:
+            return
+        outcome = self.ble_sos.handle_sos(tenant, patient, frame.device_id, frame.counter)
+        await client.publish(
+            f"v1/{tenant}/{patient}/ble/sos_ack",
+            payload=json.dumps(outcome.ack, separators=(",", ":")),
+            qos=1,
+        )
+        if outcome.alert is not None:
+            await self._publish_envelope(
+                client, tenant, patient, outcome.device_id, outcome.alert
+            )
+
     def _note_p1_episode(self, key: str, alert: AlertDetail | None) -> None:
         if alert is not None and alert.severity == "P1":
             event_id = self.sessions.current(key).event_id
@@ -418,7 +438,7 @@ class Stage1Worker:
     async def run(self) -> None:
         host = os.getenv("MQTT_HOST", "localhost")
         port = int(os.getenv("MQTT_PORT", "1883"))
-        topics = [TOPIC_TELEMETRY, TOPIC_ACUTE, TOPIC_LWT, TOPIC_P2_CHECK_ANSWER]
+        topics = [TOPIC_TELEMETRY, TOPIC_ACUTE, TOPIC_LWT, TOPIC_P2_CHECK_ANSWER, TOPIC_BLE_SOS]
         async with aiomqtt.Client(
             hostname=host, port=port, tls_context=mqtt_tls_context()
         ) as client:
@@ -431,6 +451,10 @@ class Stage1Worker:
                     topic = str(message.topic)
                     raw = message.payload.decode("utf-8", errors="replace")
                     parts = topic.split("/")
+                    if topic.endswith("/ble/sos"):
+                        if len(parts) >= 3:
+                            await self._handle_ble_sos(client, parts[1], parts[2], raw)
+                        continue
                     if topic.endswith("/safety/p2_check_answer"):
                         try:
                             answer = json.loads(raw)

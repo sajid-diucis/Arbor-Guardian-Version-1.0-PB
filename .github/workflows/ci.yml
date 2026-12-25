@@ -30,6 +30,11 @@ jobs:
       - run: mypy services/ simulator/ ml/ firmware/esp32_s3/audio_adaptation/python_reference/ firmware/esp32_s3/csi_fusion/python_reference/
       - run: g++ -std=c++17 -Wall -Werror -I. -c firmware/esp32_s3/csi_fusion/sensor_fusion.cpp
       - run: g++ -std=c++17 -Wall -Werror -I. -c firmware/esp32_s3/csi_fusion/edge_adaptation.cpp
+      - run: g++ -std=c++17 -Wall -Werror -I. firmware/tests/test_csi_learning.cpp firmware/esp32_s3/csi_fusion/edge_adaptation.cpp -o /tmp/test_csi_learning
+      - run: /tmp/test_csi_learning
+      - run: g++ -std=c++17 -O2 -Wall -Werror firmware/tests/test_wristband_sos.cpp -o /tmp/test_wristband_sos
+      - run: /tmp/test_wristband_sos
+      - run: gcc -std=c11 -ffreestanding -fno-builtin -Wall -Wextra -Werror -I firmware/tests/zephyr_stubs -I firmware/nrf52840_wristband/include -c firmware/nrf52840_wristband/src/main.c -o /tmp/wristband_main.o
       - run: python ml/medgemma/dataset_schema.py --validate ml/medgemma/sample_dataset.jsonl
       - run: python ml/medgemma/prepare_public_dataset.py --check-only
       - run: python ml/medgemma/eval_redteam.py --verify

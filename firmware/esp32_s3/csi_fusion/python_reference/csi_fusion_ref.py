@@ -24,6 +24,9 @@ EMA_ALPHA_MIN = 0.01
 EMA_ALPHA_MAX = 0.05
 EMA_ALPHA_DEFAULT = 0.02
 MAX_BENIGN_CLUSTERS = 32
+MAX_WIFI_LABELS = 8
+WIFI_UNKNOWN_CONFIDENCE = 0.5
+WIFI_UNKNOWN_MARGIN = 0.05
 STILLNESS_FALL_SEC = 10.0
 CSI_WATCHDOG_TIMEOUT_MS = 1000
 
@@ -207,6 +210,7 @@ class EdgeAdaptationRef:
         self.episode_active = False
         self.centroids: dict[PrototypeKind, list[float]] = {}
         self.benign_clusters: list[list[float]] = []
+        self.labeled_centroids: dict[int, list[float]] = {}
 
     def update_prototype(
         self, kind: PrototypeKind, embedding: list[float], alpha: float
@@ -236,8 +240,54 @@ class EdgeAdaptationRef:
         self.benign_clusters.append(_normalize(embedding))
         return True
 
+    def update_labeled_prototype(self, label: int, embedding: list[float], alpha: float) -> bool:
+        if self.episode_active or label < 0 or label >= MAX_WIFI_LABELS:
+            return False
+        if len(embedding) != EMBEDDING_DIM:
+            return False
+        clamped = clamp_alpha(alpha)
+        self.ema_alpha = clamped
+        unit = _normalize(embedding)
+        centroid = self.labeled_centroids.get(label)
+        if centroid is None:
+            self.labeled_centroids[label] = list(unit)
+            return True
+        updated = [(1.0 - clamped) * v + clamped * u for v, u in zip(centroid, unit, strict=False)]
+        self.labeled_centroids[label] = _normalize(updated)
+        return True
+
+    def predict_labeled(self, embedding: list[float]) -> tuple[int, float] | None:
+        if len(embedding) != EMBEDDING_DIM:
+            return None
+        unit = _normalize(embedding)
+        best_label = -1
+        best_score = -2.0
+        second_score = -2.0
+        for label, centroid in self.labeled_centroids.items():
+            score = sum(a * b for a, b in zip(unit, centroid, strict=False))
+            if score > best_score:
+                second_score = best_score
+                best_score = score
+                best_label = label
+            elif score > second_score:
+                second_score = score
+        if best_label < 0:
+            return None
+        if best_score < WIFI_UNKNOWN_CONFIDENCE:
+            return None
+        if second_score > -1.0 and (best_score - second_score) < WIFI_UNKNOWN_MARGIN:
+            return None
+        return best_label, best_score
+
+    def reset_labeled_prototypes(self) -> None:
+        self.labeled_centroids = {}
+
+    def labeled_prototype_count(self) -> int:
+        return len(self.labeled_centroids)
+
     def factory_rollback(self) -> None:
         self.centroids = {}
         self.benign_clusters = []
+        self.labeled_centroids = {}
         self.episode_active = False
         self.ema_alpha = EMA_ALPHA_DEFAULT

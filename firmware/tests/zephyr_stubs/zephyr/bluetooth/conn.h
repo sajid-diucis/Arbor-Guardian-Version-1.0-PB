@@ -1,0 +1,4 @@
+#ifndef ARBOR_STUB_ZEPHYR_BLUETOOTH_CONN_H
+#define ARBOR_STUB_ZEPHYR_BLUETOOTH_CONN_H
+struct bt_conn;
+#endif
