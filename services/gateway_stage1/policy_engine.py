@@ -63,7 +63,12 @@ class GatewayState:
 
 
 class PolicyEngine:
-    """Strict precedence P1 > P2 > P4 > P3 with P1/P2 never rate-limited or suppressed."""
+    """Strict precedence P1 > P2 > P4 > P3.
+
+    P1/P2 are never rate-limited or suppressed by privacy pause or profiling
+    opt-out here; REVOKED consent still rejects every event (including P1/P2)
+    with 403 at ingestion.
+    """
 
     HEAT_HIGH_WINDOW = timedelta(hours=12)
 
