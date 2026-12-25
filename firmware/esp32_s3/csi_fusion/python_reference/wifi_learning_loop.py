@@ -18,8 +18,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from csi_fusion_ref import (
-    EMBEDDING_DIM,
     EMA_ALPHA_DEFAULT,
+    EMBEDDING_DIM,
     WIFI_UNKNOWN_CONFIDENCE,
     EdgeAdaptationRef,
     FusionOutput,
