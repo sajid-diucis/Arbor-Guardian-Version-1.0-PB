@@ -165,7 +165,8 @@ def run_active(trace: dict[str, Any]) -> None:
 
     mcp_result = asyncio.run(mcp_calls())
     check(
-        mcp_result["tool_names"] == ["get_incident_timeline", "get_personal_baseline"],
+        mcp_result["tool_names"]
+        == ["get_incident_timeline", "get_personal_baseline", "search_confirmed_notes"],
         "unexpected MCP tool names",
     )
     timeline = mcp_result["timeline"]
