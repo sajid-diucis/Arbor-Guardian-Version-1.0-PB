@@ -42,7 +42,7 @@ respects Bangladesh PDPA 2026 (`PROFILING_OPT_OUT` and live ≤30 s consent revo
 | Diagram node | Implementation file(s) | Verification |
 | --- | --- | --- |
 | ESP32-S3 Bedroom Node | `firmware/esp32s3_bedroom_node/src/main.cpp`, `firmware/esp32s3_bedroom_node/include/pin_config.h`, `firmware/esp32s3_bedroom_node/include/audio_ring_buffer.h` | `firmware/tests/test_edge_safety_invariants.cpp` |
-| BLE 5.0 Wristband | `firmware/nrf52840_wristband/src/main.c`, `firmware/nrf52840_wristband/prj.conf` | `firmware/tests/test_edge_safety_invariants.cpp` |
+| BLE 5.0 Wristband (long-press SOS, counter + repeat until gateway ACK) | `firmware/nrf52840_wristband/src/main.c`, `firmware/nrf52840_wristband/include/sos_state.h`, `firmware/nrf52840_wristband/prj.conf`, `services/gateway_stage1/ble_sos.py` | `firmware/tests/test_wristband_sos.cpp`, `tests/test_wristband_sos.py`, `firmware/tests/test_edge_safety_invariants.cpp` |
 | Attended-Only Facial sEMG | `firmware/attended_semg_node/src/main.cpp`, `firmware/attended_semg_node/include/semg_dsp.h` | `firmware/tests/test_edge_safety_invariants.cpp` |
 | Mosquitto mTLS | `docker-compose.yml`, `scripts/generate_mtls_certs.sh` | `bash -n scripts/generate_mtls_certs.sh`, `openssl verify -CAfile local_secrets/certs/ca.crt local_secrets/certs/client.crt` |
 | SQLite WAL Outbox | `services/gateway_safety_gate/wal_outbox.py` | `tests/test_local_safety_gate.py` |
