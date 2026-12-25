@@ -20,6 +20,7 @@ if str(_SERVICES_ROOT) not in sys.path:
     sys.path.insert(0, str(_SERVICES_ROOT))
 
 from common.envelope import SafetyEnvelope  # noqa: E402
+from common.mqtt_tls import mqtt_tls_context  # noqa: E402
 from crypto_signer import ECDSASigner, LocalPEMSigner, canonical_json, sign_payload  # noqa: E402
 from gsm_failover import GammuSIM7600Driver, GSMFailoverService, MockGSMDriver  # noqa: E402
 from wal_outbox import WalOutbox  # noqa: E402
@@ -259,7 +260,9 @@ class LocalSafetyGate:
     async def run(self) -> None:
         host = os.getenv("MQTT_HOST", "localhost")
         port = int(os.getenv("MQTT_PORT", "1883"))
-        async with aiomqtt.Client(hostname=host, port=port) as client:
+        async with aiomqtt.Client(
+            hostname=host, port=port, tls_context=mqtt_tls_context()
+        ) as client:
             await client.subscribe(TOPIC_CLASSIFIED)
             await client.subscribe(TOPIC_INCIDENT_ACK)
 

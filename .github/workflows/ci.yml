@@ -436,3 +436,184 @@ jobs:
         with:
           name: e2e-docker-logs
           path: logs/e2e-docker.log
+
+  e2e-tls:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: docker-compose.ci.yml:docker-compose.ci.tls.yml
+      MQTT_HOST: 127.0.0.1
+      MQTT_PORT: "8883"
+      MQTT_TLS_CA: ci_keystore/tls/ca.crt
+      MQTT_TLS_CERT: ci_keystore/tls/client.crt
+      MQTT_TLS_KEY: ci_keystore/tls/client.key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install aiomqtt cryptography httpx
+      - name: Generate gateway key
+        run: |
+          mkdir -p ci_keystore
+          python - <<'PY'
+          from cryptography.hazmat.primitives.asymmetric import ec
+          from cryptography.hazmat.primitives import serialization
+
+          key = ec.generate_private_key(ec.SECP256R1())
+          priv = key.private_bytes(
+              serialization.Encoding.PEM,
+              serialization.PrivateFormat.PKCS8,
+              serialization.NoEncryption(),
+          ).decode()
+          pub = key.public_key().public_bytes(
+              serialization.Encoding.PEM,
+              serialization.PublicFormat.SubjectPublicKeyInfo,
+          ).decode()
+          open("ci_keystore/gate_ecdsa_priv.pem", "w", encoding="utf-8").write(priv)
+          open("ci_keystore/gate_ecdsa_pub.pem", "w", encoding="utf-8").write(pub)
+          PY
+      - name: Generate edge device key and registry entry
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from cryptography.hazmat.primitives.asymmetric import ec
+          from cryptography.hazmat.primitives import serialization
+
+          key = ec.generate_private_key(ec.SECP256R1())
+          priv = key.private_bytes(
+              serialization.Encoding.PEM,
+              serialization.PrivateFormat.PKCS8,
+              serialization.NoEncryption(),
+          ).decode()
+          pub = key.public_key().public_bytes(
+              serialization.Encoding.PEM,
+              serialization.PublicFormat.SubjectPublicKeyInfo,
+          ).decode()
+          Path("ci_keystore").mkdir(exist_ok=True)
+          Path("ci_keystore/edge_ecdsa_priv.pem").write_text(priv, encoding="utf-8")
+          Path("ci_keystore/edge_ecdsa_pub.pem").write_text(pub, encoding="utf-8")
+
+          registry_path = Path("device_registry.json")
+          registry = json.loads(registry_path.read_text(encoding="utf-8"))
+          registry["esp32s3-ci-bed-001"] = {
+              "public_key_pem": pub,
+              "patient_id": "p-e",
+              "tenant_id": "t",
+              "telemetry_origin": "EDGE_MQTT",
+          }
+          registry_path.write_text(json.dumps(registry, indent=2) + "\n", encoding="utf-8")
+          PY
+      - name: Generate mTLS certificates at run time
+        run: |
+          CERT_DIR=ci_keystore/tls TEST_CERTS=1 bash scripts/generate_mtls_certs.sh
+          chmod 644 ci_keystore/tls/*.key
+      - name: Start the TLS stack with the cloud down
+        run: docker compose up -d --build postgres redis mosquitto stage1 safety-gate ingestion
+      - name: Seed gateway public key
+        run: |
+          ready=0
+          for _ in {1..90}; do
+            if docker compose exec -T postgres pg_isready -U postgres -d arbor >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "1" ]; then
+            docker compose ps
+            docker compose logs postgres --no-color | tail -80
+            echo "postgres did not become ready"
+            exit 1
+          fi
+          docker compose exec -T postgres psql -U postgres -d arbor -v ON_ERROR_STOP=1 <<SQL
+          INSERT INTO device_registry (device_id, public_key_pem)
+          VALUES ('gateway-main', \$gate\$$(cat ci_keystore/gate_ecdsa_pub.pem)\$gate\$)
+          ON CONFLICT (device_id) DO UPDATE SET public_key_pem = EXCLUDED.public_key_pem;
+          INSERT INTO patient_consent (patient_id, consent_status)
+          VALUES ('p-e', 'ACTIVE')
+          ON CONFLICT (patient_id) DO UPDATE SET consent_status = EXCLUDED.consent_status;
+          SQL
+      - name: Wait for the TLS MQTT broker
+        run: |
+          for _ in {1..60}; do
+            python -c "import socket; socket.create_connection(('127.0.0.1', 8883), 2)" && exit 0
+            sleep 2
+          done
+          docker compose logs mosquitto --no-color | tail -80
+          exit 1
+      - name: mTLS admission checks
+        run: python scripts/ci_mtls_negative.py
+      - name: Offline case with GSM failover over TLS
+        run: python scripts/ci_phase1_docker.py --cases d
+      - name: Check GSM reached each failed contact once
+        run: |
+          logs=$(docker compose logs safety-gate)
+          calls=$(printf '%s\n' "$logs" | grep -c "MOCK_GSM_CALL" || true)
+          sms=$(printf '%s\n' "$logs" | grep -c "MOCK_GSM_SMS" || true)
+          [ "$calls" = "2" ] || { echo "expected 2 mock GSM calls, got $calls"; exit 1; }
+          [ "$sms" = "2" ] || { echo "expected 2 mock GSM SMS, got $sms"; exit 1; }
+      - name: Bring the cloud up and wait for sync
+        run: |
+          docker compose up -d --build cloud-fast-track
+          for _ in {1..60}; do
+            docker compose logs safety-gate | grep -q "WAN_RECOVERED" && break
+            sleep 2
+          done
+          if ! docker compose logs safety-gate | grep -q "WAN_RECOVERED"; then
+            docker compose logs safety-gate
+            exit 1
+          fi
+          for _ in {1..60}; do
+            synced=$(docker compose logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" || true)
+            [ "$synced" -ge 2 ] && break
+            sleep 1
+          done
+      - name: Online case A over TLS
+        run: |
+          docker compose logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" > /tmp/cloud_voice_before || true
+          python scripts/ci_phase1_docker.py --cases a
+      - name: Check case A reached the cloud once per contact
+        run: |
+          before=$(cat /tmp/cloud_voice_before 2>/dev/null || echo 0)
+          logs=$(docker compose logs cloud-fast-track --no-color)
+          voice=$(printf '%s\n' "$logs" | grep -c "MOCK_TELECOM voice_call" || true)
+          [ "$((voice - before))" = "2" ] || { echo "expected 2 new mock telecom voice calls, got $voice with $before before"; exit 1; }
+      - name: Online case B over TLS
+        run: python scripts/ci_phase1_docker.py --cases b
+      - name: Check case B sent one quiet SMS and no call
+        run: |
+          logs=$(docker compose logs safety-gate --no-color)
+          quiet=$(printf '%s\n' "$logs" | grep -c "MOCK_QUIET_SMS" || true)
+          calls=$(printf '%s\n' "$logs" | grep -c "MOCK_GSM_CALL" || true)
+          [ "$quiet" = "1" ] || { echo "expected 1 quiet SMS, got $quiet"; exit 1; }
+          [ "$calls" = "2" ] || { echo "expected calls to stay at 2, got $calls"; exit 1; }
+      - name: Online case C over TLS
+        run: python scripts/ci_phase1_docker.py --cases c
+      - name: Wait for the ingestion adapter
+        run: |
+          for _ in {1..60}; do
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs ingestion --no-color | tail -80
+          exit 1
+      - name: Online case E over TLS (signed ingest to Stage 1 to P1)
+        run: |
+          before=$(docker compose logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" || true)
+          EDGE_PRIV_PEM=ci_keystore/edge_ecdsa_priv.pem python scripts/ci_phase1_docker.py --cases e
+          after=$(docker compose logs cloud-fast-track --no-color | grep -c "MOCK_TELECOM voice_call" || true)
+          added=$((after - before))
+          [ "$added" = "2" ] || { echo "expected 2 new cloud calls for case E, got $added"; exit 1; }
+      - name: Save the TLS stack log
+        if: always()
+        run: |
+          mkdir -p logs
+          docker compose logs --no-color > logs/e2e-tls.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-tls-logs
+          path: logs/e2e-tls.log

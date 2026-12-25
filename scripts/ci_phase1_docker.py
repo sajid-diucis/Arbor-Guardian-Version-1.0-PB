@@ -13,6 +13,7 @@ import base64
 import hashlib
 import json
 import os
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -21,6 +22,12 @@ import aiomqtt
 import httpx
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+
+_SERVICES_ROOT = Path(__file__).resolve().parents[1] / "services"
+if str(_SERVICES_ROOT) not in sys.path:
+    sys.path.insert(0, str(_SERVICES_ROOT))
+
+from common.mqtt_tls import mqtt_tls_context  # noqa: E402
 
 DHAKA = ZoneInfo("Asia/Dhaka")
 CLASSIFIED_TOPIC = "v1/+/+/safety/classified"
@@ -207,7 +214,9 @@ class Phase1Driver:
         print("[CASE D] absence produced P1 for offline failover exercise")
 
     async def run(self) -> int:
-        async with aiomqtt.Client(hostname=self.host, port=self.port) as client:
+        async with aiomqtt.Client(
+            hostname=self.host, port=self.port, tls_context=mqtt_tls_context()
+        ) as client:
             await client.subscribe(CLASSIFIED_TOPIC, qos=1)
             self._client = client
 

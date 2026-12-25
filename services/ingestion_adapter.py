@@ -23,6 +23,7 @@ if str(_SERVICES_ROOT) not in sys.path:
     sys.path.insert(0, str(_SERVICES_ROOT))
 
 from common.consent import ConsentStore  # noqa: E402
+from common.mqtt_tls import mqtt_tls_context  # noqa: E402
 
 ALLOWED_INGEST_MODES = frozenset({"SIM_DIRECT", "BLYNK_PROTOTYPE", "PROD_MTLS_MQTT"})
 ACUTE_EVENT_TYPES = frozenset(
@@ -199,7 +200,9 @@ class MqttPublisher:
     async def publish(self, topic: str, payload: str) -> None:
         import aiomqtt
 
-        async with aiomqtt.Client(hostname=self.host, port=self.port) as client:
+        async with aiomqtt.Client(
+            hostname=self.host, port=self.port, tls_context=mqtt_tls_context()
+        ) as client:
             await client.publish(topic, payload=payload, qos=1)
 
 

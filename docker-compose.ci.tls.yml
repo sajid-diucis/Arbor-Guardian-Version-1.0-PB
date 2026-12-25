@@ -1,0 +1,65 @@
+# CI override: mTLS-only broker on 8883; run scripts/generate_mtls_certs.sh first.
+services:
+  mosquitto:
+    ports: !override
+      - "127.0.0.1:8883:8883"
+    volumes:
+      - ./config/mosquitto/mosquitto-tls.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./ci_keystore/tls:/mosquitto/certs:ro
+    healthcheck:
+      test:
+        - CMD
+        - mosquitto_pub
+        - -h
+        - "127.0.0.1"
+        - -p
+        - "8883"
+        - --cafile
+        - /mosquitto/certs/ca.crt
+        - --cert
+        - /mosquitto/certs/client.crt
+        - --key
+        - /mosquitto/certs/client.key
+        - -t
+        - ci/health
+        - -m
+        - "1"
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  ingestion:
+    environment:
+      MQTT_PORT: "8883"
+      MQTT_TLS_CA: /srv/certs/ca.crt
+      MQTT_TLS_CERT: /srv/certs/client.crt
+      MQTT_TLS_KEY: /srv/certs/client.key
+    volumes:
+      - ./ci_keystore/tls:/srv/certs:ro
+
+  stage1:
+    environment:
+      MQTT_PORT: "8883"
+      MQTT_TLS_CA: /srv/certs/ca.crt
+      MQTT_TLS_CERT: /srv/certs/client.crt
+      MQTT_TLS_KEY: /srv/certs/client.key
+    volumes:
+      - ./ci_keystore/tls:/srv/certs:ro
+
+  safety-gate:
+    environment:
+      MQTT_PORT: "8883"
+      MQTT_TLS_CA: /srv/certs/ca.crt
+      MQTT_TLS_CERT: /srv/certs/client.crt
+      MQTT_TLS_KEY: /srv/certs/client.key
+    volumes:
+      - ./ci_keystore/tls:/srv/certs:ro
+
+  cloud-fast-track:
+    environment:
+      MQTT_PORT: "8883"
+      MQTT_TLS_CA: /srv/certs/ca.crt
+      MQTT_TLS_CERT: /srv/certs/client.crt
+      MQTT_TLS_KEY: /srv/certs/client.key
+    volumes:
+      - ./ci_keystore/tls:/srv/certs:ro
