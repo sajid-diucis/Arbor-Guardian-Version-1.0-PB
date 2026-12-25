@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import time
 from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
+from common.model_usage import TokenUsageRecorder
 
 DEFAULT_WHISPER_BASE_URL = "http://127.0.0.1:8000"
 DEFAULT_WHISPER_TIMEOUT_SECONDS = 4.0
 CIRCUIT_OPEN_FAILURES = 3
 CIRCUIT_RESET_SECONDS = 30.0
 MAX_TRANSCRIPT_CHARS = 512
+WHISPER_MODEL_ID = "whisper-bn-lora"
+WHISPER_PROMPT_VERSION = "asr-transcribe-v1"
 
 
 class WhisperError(RuntimeError):
@@ -58,12 +62,16 @@ class WhisperClient:
         *,
         timeout_seconds: float = DEFAULT_WHISPER_TIMEOUT_SECONDS,
         transport: httpx.AsyncBaseTransport | None = None,
+        usage_recorder: TokenUsageRecorder | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
         self.transport = transport
         self._failure_count = 0
         self._opened_at = 0.0
+        self.usage_recorder = (
+            usage_recorder if usage_recorder is not None else TokenUsageRecorder()
+        )
 
     def _circuit_open(self, now: float) -> bool:
         if self._failure_count < CIRCUIT_OPEN_FAILURES:
@@ -88,6 +96,9 @@ class WhisperClient:
         if self._circuit_open(now):
             raise WhisperUnavailable("voice ASR circuit is open")
 
+        # Raw audio must never enter logs: only its digest and size are recorded.
+        audio_digest = hashlib.sha256(bytes(audio)).hexdigest()
+        audio_bytes = len(audio)
         try:
             payload = {
                 "audio_base64": base64.b64encode(audio).decode("ascii"),
@@ -132,4 +143,22 @@ class WhisperClient:
 
         confidence = min(max(confidence, 0.0), 1.0)
         self._record_success()
+        self.usage_recorder.record(
+            service="voice_asr_pipeline",
+            model=WHISPER_MODEL_ID,
+            prompt_version=WHISPER_PROMPT_VERSION,
+            evidence={
+                "audio_sha256": audio_digest,
+                "locale_hint": locale_hint,
+                "dialect_hint": dialect_hint,
+            },
+            input_text=(
+                f"audio_sha256={audio_digest}; bytes={audio_bytes}; "
+                f"locale={locale_hint}; dialect={dialect_hint}"
+            ),
+            output_text=transcript,
+            latency_ms=(time.monotonic() - now) * 1000.0,
+            template_used=False,
+            real_model_ran=True,
+        )
         return WhisperTranscript(transcript_bn=transcript, confidence=confidence)

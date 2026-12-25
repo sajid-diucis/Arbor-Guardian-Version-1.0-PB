@@ -7,10 +7,16 @@ touches LangGraph or any model. Every published line cites a record ID.
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import httpx
+from common.model_usage import (
+    AnswerCache,
+    TokenUsageRecorder,
+    run_cached_model_call,
+)
 from explanation_templates import (
     EVIDENCE_INFERRED,
     EVIDENCE_LABELS,
@@ -27,6 +33,8 @@ WINDOW_AFTER_MIN = 30
 GAP_MINUTES = 10
 MEDGEMMA_TIMEOUT_S = 20.0
 DEFAULT_MEDGEMMA_MODEL = "google/medgemma-4b-it"
+EXPLANATION_PROMPT_VERSION = "explanation-narrative-v1"
+TEMPLATE_MODEL_ID = "fixed-bilingual-template"
 
 
 class ExplanationStore(Protocol):
@@ -200,7 +208,7 @@ def _template_result(
     return {
         **narrative,
         "writer": "fixed_template",
-        "model_id": "fixed-bilingual-template",
+        "model_id": TEMPLATE_MODEL_ID,
         "template_fallback": True,
         "template_fallback_reason": reason,
     }
@@ -213,23 +221,46 @@ async def write_narrative(
     window_end: str,
     medgemma_base_url: str,
     medgemma_model: str,
+    usage: TokenUsageRecorder | None = None,
+    cache: AnswerCache | None = None,
 ) -> dict[str, Any]:
+    recorder = usage if usage is not None else TokenUsageRecorder()
+    evidence_text = json.dumps(lines, ensure_ascii=False)
     if not medgemma_base_url:
-        return _template_result(
+        started = time.monotonic()
+        result = _template_result(
             lines,
             window_start,
             window_end,
             "No MedGemma endpoint is configured (MEDGEMMA_BASE_URL is empty); "
             "the fixed bilingual template was used.",
         )
+        recorder.record(
+            service="event_explanation",
+            model=TEMPLATE_MODEL_ID,
+            prompt_version=EXPLANATION_PROMPT_VERSION,
+            evidence=lines,
+            input_text=evidence_text,
+            output_text=json.dumps(
+                {
+                    "narrative_en": result["narrative_en"],
+                    "narrative_bn": result["narrative_bn"],
+                },
+                ensure_ascii=False,
+            ),
+            latency_ms=(time.monotonic() - started) * 1000.0,
+            template_used=True,
+        )
+        return result
     prompt = (
         "Write a short non-diagnostic account of this incident for the family, "
         "in English and Bangla. Use only the verified lines below; do not add "
         "facts, diagnoses or medicine advice. Reply as JSON "
         '{"narrative_en": "...", "narrative_bn": "..."}. Lines: '
-        + json.dumps(lines, ensure_ascii=False)
+        + evidence_text
     )
-    try:
+
+    async def _call() -> tuple[str, dict[str, Any] | None]:
         async with httpx.AsyncClient(timeout=MEDGEMMA_TIMEOUT_S) as client:
             response = await client.post(
                 f"{medgemma_base_url.rstrip('/')}/v1/chat/completions",
@@ -240,8 +271,23 @@ async def write_narrative(
                 },
             )
             response.raise_for_status()
-            content = str(response.json()["choices"][0]["message"]["content"])
-        parsed = json.loads(content)
+            body = response.json()
+            content = str(body["choices"][0]["message"]["content"])
+            usage_block = body.get("usage")
+            return content, usage_block if isinstance(usage_block, dict) else None
+
+    try:
+        outcome = await run_cached_model_call(
+            service="event_explanation",
+            model=medgemma_model,
+            prompt_version=EXPLANATION_PROMPT_VERSION,
+            evidence=lines,
+            input_text=prompt,
+            call=_call,
+            recorder=recorder,
+            cache=cache,
+        )
+        parsed = json.loads(outcome.output)
         narrative_en = str(parsed["narrative_en"]).strip()
         narrative_bn = str(parsed["narrative_bn"]).strip()
         if not narrative_en or not narrative_bn:
@@ -257,12 +303,31 @@ async def write_narrative(
             "template_fallback_reason": "",
         }
     except Exception as exc:
-        return _template_result(
+        started = time.monotonic()
+        result = _template_result(
             lines,
             window_start,
             window_end,
             f"MedGemma call failed ({exc}); the fixed bilingual template was used.",
         )
+        recorder.record(
+            service="event_explanation",
+            model=TEMPLATE_MODEL_ID,
+            prompt_version=EXPLANATION_PROMPT_VERSION,
+            evidence=lines,
+            input_text=prompt,
+            output_text=json.dumps(
+                {
+                    "narrative_en": result["narrative_en"],
+                    "narrative_bn": result["narrative_bn"],
+                },
+                ensure_ascii=False,
+            ),
+            latency_ms=(time.monotonic() - started) * 1000.0,
+            template_used=True,
+            error=str(exc),
+        )
+        return result
 
 
 def build_graph(
@@ -272,6 +337,8 @@ def build_graph(
     *,
     medgemma_base_url: str = "",
     medgemma_model: str = DEFAULT_MEDGEMMA_MODEL,
+    usage: TokenUsageRecorder | None = None,
+    cache: AnswerCache | None = None,
 ) -> Any:
     from langgraph.graph import END, StateGraph
 
@@ -343,6 +410,8 @@ def build_graph(
             window_end=state["window_end"],
             medgemma_base_url=medgemma_base_url,
             medgemma_model=medgemma_model,
+            usage=usage,
+            cache=cache,
         )
         return {**state, **narrative}
 
@@ -417,6 +486,8 @@ async def run_event_explanation(
     audit: AuditSink,
     medgemma_base_url: str = "",
     medgemma_model: str = DEFAULT_MEDGEMMA_MODEL,
+    usage: TokenUsageRecorder | None = None,
+    cache: AnswerCache | None = None,
 ) -> dict[str, Any]:
     graph = build_graph(
         store,
@@ -424,6 +495,8 @@ async def run_event_explanation(
         audit,
         medgemma_base_url=medgemma_base_url,
         medgemma_model=medgemma_model,
+        usage=usage,
+        cache=cache,
     )
     result: dict[str, Any] = await graph.ainvoke({"incident_id": incident_id})
     return result

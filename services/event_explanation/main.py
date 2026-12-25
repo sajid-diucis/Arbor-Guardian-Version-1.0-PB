@@ -9,6 +9,7 @@ from typing import Any
 import asyncpg
 import uvicorn
 from common.consent import ConsentStore
+from common.model_usage import AnswerCache, TokenUsageRecorder
 from explanation_agent import DEFAULT_MEDGEMMA_MODEL, run_event_explanation
 from explanation_audit import WormAuditLog
 from explanation_store import EventExplanationStore
@@ -26,6 +27,7 @@ class Settings:
         self.medgemma_base_url = os.getenv("MEDGEMMA_BASE_URL", "")
         self.medgemma_model = os.getenv("MEDGEMMA_MODEL", DEFAULT_MEDGEMMA_MODEL)
         self.audit_log_path = os.getenv("AUDIT_LOG_PATH", "data/event_explanation_audit.jsonl")
+        self.answer_cache_ttl_s = int(os.getenv("ANSWER_CACHE_TTL_S", "86400"))
 
 
 settings = Settings()
@@ -83,6 +85,8 @@ async def create_explanation(request: Request) -> JSONResponse:
         audit=audit,
         medgemma_base_url=settings.medgemma_base_url,
         medgemma_model=settings.medgemma_model,
+        usage=TokenUsageRecorder(),
+        cache=AnswerCache(redis_client, ttl_s=settings.answer_cache_ttl_s),
     )
     if result.get("status") != "published":
         return JSONResponse(

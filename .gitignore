@@ -5,6 +5,7 @@ venv/
 .env
 *.pem
 data/
+reports/
 dist/
 build/
 *.egg-info/
