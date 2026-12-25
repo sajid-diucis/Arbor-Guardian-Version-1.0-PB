@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fairness_audit import SubgroupFairnessAuditor
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 _SERVICES_ROOT = Path(__file__).resolve().parents[1]
@@ -20,11 +20,20 @@ if str(_SERVICES_ROOT) not in sys.path:
     sys.path.insert(0, str(_SERVICES_ROOT))
 
 from common.consent import ConsentStore as PgConsentStore  # noqa: E402
+from crypto_shredding import erase_patient_dek  # noqa: E402
 from nightly_summary import NightlyRestlessnessSummary, load_saved_nights  # noqa: E402
 
 CONSENT_ACTIVE = "ACTIVE"
 CONSENT_REVOKED = "REVOKED"
 CONSENT_REDIS_TTL_S = 30
+CRYPTO_SHRED_ROLES = frozenset({"privacy_officer", "admin"})
+
+
+def _require_crypto_shred_role(request: Request) -> str:
+    role = request.headers.get("x-role", "").strip().lower()
+    if role not in CRYPTO_SHRED_ROLES:
+        raise HTTPException(status_code=403, detail="role is not authorised to crypto-shred")
+    return role
 
 
 def _now_iso() -> str:
@@ -252,6 +261,26 @@ def create_app(
         if status == CONSENT_REVOKED:
             raise HTTPException(status_code=403, detail="consent is REVOKED")
         return {"patient_id": patient_id, "consent_status": CONSENT_ACTIVE}
+
+    @app.post("/api/v1/patients/{patient_id}/crypto-shred")
+    async def crypto_shred_patient(patient_id: str, request: Request) -> dict[str, Any]:
+        role = _require_crypto_shred_role(request)
+        pool = getattr(app.state, "pg_pool", None)
+        if pool is None:
+            raise HTTPException(status_code=503, detail="crypto-shredding requires PostgreSQL")
+        # Shredding deletes only the patient DEK and search rows; the safety_gate_audit
+        # WORM ledger must stay byte-for-byte unchanged.
+        async with pool.acquire() as conn:
+            erased = await erase_patient_dek(conn, patient_id)
+        audit.append(
+            {
+                "action": "CRYPTO_SHRED",
+                "patient_id": patient_id,
+                "role": role,
+                "dek_erased": erased,
+            }
+        )
+        return {"patient_id": patient_id, "status": "shredded", "dek_erased": erased}
 
     @app.get("/api/v1/governance/fairness-report")
     async def fairness_report() -> dict[str, Any]:
