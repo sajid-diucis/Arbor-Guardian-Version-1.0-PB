@@ -5,7 +5,13 @@ venv/
 .env
 *.pem
 data/
-reports/
+reports/*
+!reports/README.md
+!reports/care_pathway_trace.json
+!reports/event_explanation_trace.json
+!reports/note_search_benchmark.json
+!reports/redteam.json
+!reports/token_usage.json
 dist/
 build/
 *.egg-info/

@@ -1,0 +1,146 @@
+{
+  "simulated": true,
+  "steps": [
+    {
+      "step": "seed-records",
+      "count": 6
+    },
+    {
+      "step": "explanation",
+      "explanation_id": "ebefb674-030f-4401-8011-259891ccbd67",
+      "lines": 9,
+      "writer": "fixed_template"
+    },
+    {
+      "step": "mcp",
+      "person_id": "p1",
+      "tool_names": [
+        "get_incident_timeline",
+        "get_personal_baseline",
+        "search_confirmed_notes"
+      ],
+      "timeline_records": 5,
+      "baseline_found": true
+    },
+    {
+      "step": "referral-note",
+      "note_id": "bba3e9ad-acc3-486f-b886-334065fc9f77",
+      "account_record_id": "ebefb674-030f-4401-8011-259891ccbd67"
+    },
+    {
+      "step": "consent-revoked",
+      "status": "blocked",
+      "block_reason": "consent_revoked"
+    },
+    {
+      "step": "consent-unknown",
+      "status": "blocked",
+      "block_reason": "consent_unknown"
+    }
+  ],
+  "consent_cases": {
+    "active": "published",
+    "revoked": "blocked",
+    "unknown": "blocked"
+  },
+  "explanation": {
+    "explanation_id": "ebefb674-030f-4401-8011-259891ccbd67",
+    "incident_id": "expl-incident-1",
+    "patient_id": "p1",
+    "window_start": "2026-12-25T15:45:46.960308+00:00",
+    "window_end": "2026-12-25T17:15:46.960308+00:00",
+    "writer": "fixed_template",
+    "model_id": "fixed-bilingual-template",
+    "template_fallback": true,
+    "template_fallback_reason": "No MedGemma endpoint is configured (MEDGEMMA_BASE_URL is empty); the fixed bilingual template was used.",
+    "narrative_en": "Event account from 2026-12-25T15:45:46.960308+00:00 to 2026-12-25T17:15:46.960308+00:00: 5 observed entries, 1 inferred entries and 3 gaps marked Unknown. Every line cites a record ID. AI-generated account per EU AI Act Article 50. This is a non-diagnostic event summary, not medical advice.",
+    "narrative_bn": "2026-12-25T15:45:46.960308+00:00 থেকে 2026-12-25T17:15:46.960308+00:00 পর্যন্ত ঘটনার বিবরণ: 5টি পর্যবেক্ষিত, 1টি অনুমিত এবং 3টি ফাঁক অজানা হিসেবে চিহ্নিত। প্রতিটি লাইনে রেকর্ড আইডি রয়েছে। এই বিবরণ স্বয়ংক্রিয়ভাবে তৈরি (EU AI Act অনুচ্ছেদ ৫০); এটি কোনো রোগ নির্ণয় বা চিকিৎসা পরামর্শ নয়।",
+    "lines": [
+      {
+        "time": "2026-12-25T15:45:46.960308+00:00",
+        "text_en": "No records from 2026-12-25T15:45:46.960308+00:00 to 2026-12-25T16:20:48.115631+00:00; what happened is Unknown.",
+        "text_bn": "2026-12-25T15:45:46.960308+00:00 থেকে 2026-12-25T16:20:48.115631+00:00 পর্যন্ত কোনো রেকর্ড নেই; কী ঘটেছে তা অজানা।",
+        "evidence": "Unknown",
+        "source": "gap",
+        "record_id": "158"
+      },
+      {
+        "time": "2026-12-25T16:20:48.115631+00:00",
+        "text_en": "Left the bed (bed sensor)",
+        "text_bn": "বিছানা ছেড়েছেন (বেড সেন্সর)",
+        "evidence": "Observed",
+        "source": "bed",
+        "record_id": "158"
+      },
+      {
+        "time": "2026-12-25T16:20:48.115631+00:00",
+        "text_en": "No records from 2026-12-25T16:20:48.115631+00:00 to 2026-12-25T16:35:48.115631+00:00; what happened is Unknown.",
+        "text_bn": "2026-12-25T16:20:48.115631+00:00 থেকে 2026-12-25T16:35:48.115631+00:00 পর্যন্ত কোনো রেকর্ড নেই; কী ঘটেছে তা অজানা।",
+        "evidence": "Unknown",
+        "source": "gap",
+        "record_id": "158"
+      },
+      {
+        "time": "2026-12-25T16:35:48.115631+00:00",
+        "text_en": "Bedside voice check started",
+        "text_bn": "বিছানার পাশে কণ্ঠে খোঁজ শুরু হয়েছে",
+        "evidence": "Observed",
+        "source": "timer",
+        "record_id": "159"
+      },
+      {
+        "time": "2026-12-25T16:45:48.115631+00:00",
+        "text_en": "Emergency alert sent to the family",
+        "text_bn": "পরিবারকে জরুরি সতর্কবার্তা পাঠানো হয়েছে",
+        "evidence": "Observed",
+        "source": "timer",
+        "record_id": "160"
+      },
+      {
+        "time": "2026-12-25T16:45:48.115631+00:00",
+        "text_en": "No answer was recorded before the alert (inferred from the check and alert records).",
+        "text_bn": "সতর্কবার্তার আগে কোনো সাড়া রেকর্ড হয়নি (খোঁজ ও সতর্কবার্তার রেকর্ড থেকে অনুমিত)।",
+        "evidence": "Inferred",
+        "source": "voice+timer",
+        "record_id": "159"
+      },
+      {
+        "time": "2026-12-25T16:47:48.115631+00:00",
+        "text_en": "Family contact was called",
+        "text_bn": "পরিবারের যোগাযোগ নম্বরে কল করা হয়েছে",
+        "evidence": "Observed",
+        "source": "cloud",
+        "record_id": "161"
+      },
+      {
+        "time": "2026-12-25T16:50:48.115631+00:00",
+        "text_en": "Family replied by SMS",
+        "text_bn": "পরিবার SMS-এ উত্তর দিয়েছেন",
+        "evidence": "Observed",
+        "source": "reply",
+        "record_id": "162"
+      },
+      {
+        "time": "2026-12-25T16:50:48.115631+00:00",
+        "text_en": "No records from 2026-12-25T16:50:48.115631+00:00 to 2026-12-25T17:15:46.960308+00:00; what happened is Unknown.",
+        "text_bn": "2026-12-25T16:50:48.115631+00:00 থেকে 2026-12-25T17:15:46.960308+00:00 পর্যন্ত কোনো রেকর্ড নেই; কী ঘটেছে তা অজানা।",
+        "evidence": "Unknown",
+        "source": "gap",
+        "record_id": "162"
+      }
+    ],
+    "dropped_lines": [],
+    "consent_status": "ACTIVE",
+    "created_at": "2026-12-25T16:45:48.535433+00:00"
+  },
+  "mcp": {
+    "person_id": "p1",
+    "tool_names": [
+      "get_incident_timeline",
+      "get_personal_baseline",
+      "search_confirmed_notes"
+    ],
+    "timeline_records": 5,
+    "baseline_found": true
+  }
+}
