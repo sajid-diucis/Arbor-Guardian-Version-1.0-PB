@@ -27,6 +27,17 @@ log = logging.getLogger("care_pathway")
 CALL_999 = "Phone 999 now"
 DEFAULT_CLINICS = "local-test-clinic"
 
+MQTT_SUBSCRIPTIONS = (
+    "v1/+/+/telemetry/canonical",
+    "v1/+/+/safety/classified",
+    "v1/+/+/events/acute",
+    "v1/+/+/safety/p2_check_answer",
+)
+
+
+def is_telemetry_topic(topic: str) -> bool:
+    return topic.endswith("/telemetry/canonical")
+
 
 class Settings:
     def __init__(self) -> None:
@@ -145,10 +156,8 @@ async def mqtt_recorder() -> None:
             async with aiomqtt.Client(
                 hostname=settings.mqtt_host, port=settings.mqtt_port
             ) as client:
-                await client.subscribe("telemetry/canonical")
-                await client.subscribe("v1/+/+/safety/classified")
-                await client.subscribe("events/acute")
-                await client.subscribe("safety/p2_check_answer")
+                for subscription in MQTT_SUBSCRIPTIONS:
+                    await client.subscribe(subscription)
                 async for message in client.messages:
                     try:
                         payload = json.loads(message.payload.decode("utf-8"))
@@ -156,7 +165,7 @@ async def mqtt_recorder() -> None:
                         log.debug("skipping unparseable mqtt message")
                         continue
                     current = get_store()
-                    if message.topic.value == "telemetry/canonical":
+                    if is_telemetry_topic(message.topic.value):
                         await record_telemetry_message(current, str(message.topic), payload)
                     else:
                         await record_classified_message(current, str(message.topic), payload)

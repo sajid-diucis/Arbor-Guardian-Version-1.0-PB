@@ -59,6 +59,26 @@ jobs:
           path: reports/redteam.json
           if-no-files-found: warn
 
+  compose-main-ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install aiomqtt cryptography httpx
+      - run: cp .env.example .env
+      - run: python scripts/ci_compose_main_ingest.py
+      - name: Compose logs on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps
+          docker compose -f docker-compose.yml logs ingestion --no-color | tail -120
+          docker compose -f docker-compose.yml logs postgres --no-color | tail -80
+      - name: Tear down
+        if: always()
+        run: docker compose -f docker-compose.yml down -v
+
   firmware-build:
     runs-on: ubuntu-latest
     steps:

@@ -81,9 +81,88 @@ def test_approved_sender_reply_1_acknowledges_polled_message() -> None:
         tier1_number="+8801",
         authorized_responders={"+8801712345678"},
     )
-    assert not service.poll_inbound_once_for(["inc-1"])
+    assert not service.poll_inbound_once_for(
+        ["inc-1"], incident_created_at={"inc-1": "2026-12-25 10:07:00"}
+    )
     driver.inbound = [
         InboundSMS("+8801712345678", "1", "2026/12/25 10:10:00")
     ]
-    assert service.poll_inbound_once_for(["inc-1"])
+    assert service.poll_inbound_once_for(
+        ["inc-1"], incident_created_at={"inc-1": "2026-12-25 10:07:00"}
+    )
     assert "inc-1" in service._acked
+
+
+def test_stored_old_reply_does_not_acknowledge_new_incident() -> None:
+    driver = MockGSMDriver()
+    driver.inbound = [InboundSMS("+8801712345678", "1", "2026-12-25 10:10:00")]
+    service = GSMFailoverService(
+        driver,
+        tier1_number="+8801",
+        authorized_responders={"+8801712345678"},
+    )
+    assert service.poll_inbound_once_for(
+        ["inc-old"], incident_created_at={"inc-old": "2026-12-25 10:00:00"}
+    )
+    assert not service.poll_inbound_once_for(
+        ["inc-new"], incident_created_at={"inc-new": "2026-12-25 11:00:00"}
+    )
+    assert "inc-new" not in service._acked
+
+
+def test_reply_is_used_only_once() -> None:
+    driver = MockGSMDriver()
+    driver.inbound = [InboundSMS("+8801712345678", "1", "2026-12-25 10:10:00")]
+    service = GSMFailoverService(
+        driver,
+        tier1_number="+8801",
+        authorized_responders={"+8801712345678"},
+    )
+    created = {"inc-1": "2026-12-25 10:00:00", "inc-2": "2026-12-25 10:05:00"}
+    assert service.poll_inbound_once_for(["inc-1"], incident_created_at=created)
+    assert not service.poll_inbound_once_for(["inc-2"], incident_created_at=created)
+    assert "inc-2" not in service._acked
+
+
+def test_reply_without_timestamps_fails_closed() -> None:
+    driver = MockGSMDriver()
+    service = GSMFailoverService(
+        driver,
+        tier1_number="+8801",
+        authorized_responders={"+8801712345678"},
+    )
+    assert not service.handle_inbound_sms("+8801712345678", "1", "inc-1")
+    assert not service.handle_inbound_sms(
+        "+8801712345678", "1", "inc-1", received_at="2026-12-25 10:10:00"
+    )
+    assert not service.handle_inbound_sms(
+        "+8801712345678",
+        "1",
+        "inc-1",
+        received_at="not-a-date",
+        incident_created_at="2026-12-25 10:00:00",
+    )
+    assert "inc-1" not in service._acked
+
+
+def test_reply_equal_to_incident_time_is_rejected() -> None:
+    driver = MockGSMDriver()
+    service = GSMFailoverService(
+        driver,
+        tier1_number="+8801",
+        authorized_responders={"+8801712345678"},
+    )
+    assert not service.handle_inbound_sms(
+        "+8801712345678",
+        "1",
+        "inc-1",
+        received_at="2026-12-25T10:00:00+00:00",
+        incident_created_at="2026-12-25T10:00:00+00:00",
+    )
+    assert service.handle_inbound_sms(
+        "+8801712345678",
+        "1",
+        "inc-1",
+        received_at="2026-12-25T10:00:01+00:00",
+        incident_created_at="2026-12-25T10:00:00+00:00",
+    )

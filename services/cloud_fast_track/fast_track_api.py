@@ -538,6 +538,7 @@ def build_runtime() -> FastAPI:
             tier2_numbers=_split_numbers(settings.tier2_numbers),
             tier3_recipients=_split_numbers(settings.tier3_recipients),
             escalation_callback=incident_store.set_escalated,
+            explanation_url=os.getenv("EVENT_EXPLANATION_URL", ""),
         )
         mqtt_publisher = MqttAckPublisher(settings.mqtt_host, settings.mqtt_port)
         app.state.dispatcher = FastTrackDispatcher(

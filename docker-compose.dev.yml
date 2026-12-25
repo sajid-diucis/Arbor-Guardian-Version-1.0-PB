@@ -51,12 +51,15 @@ services:
     environment:
       INGEST_MODE: PROD_MTLS_MQTT
       DEVICE_REGISTRY_PATH: /srv/device_registry.json
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?}@postgres:5432/arbor
       REDIS_URL: redis://redis:6379/0
       MQTT_HOST: mosquitto
       MQTT_PORT: "1883"
     volumes:
       - ./device_registry.json:/srv/device_registry.json:ro
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
       mosquitto:

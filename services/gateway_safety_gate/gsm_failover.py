@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import subprocess
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Protocol
 
 BANGLA_EMERGENCY_SMS = (
@@ -17,6 +18,21 @@ class InboundSMS:
     sender: str
     text: str
     timestamp: str
+
+
+def parse_sms_timestamp(value: str) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    normalized = text.replace("Z", "+00:00")
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        try:
+            parsed = datetime.strptime(normalized, "%Y/%m/%d %H:%M:%S")
+        except ValueError:
+            return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _unquote(value: str) -> str:
@@ -170,6 +186,7 @@ class GSMFailoverService:
     _attempts: dict[tuple[str, str, str], int] = field(default_factory=dict)
     _channel_ok: dict[tuple[str, str, str], bool] = field(default_factory=dict)
     _quiet_sent: dict[str, bool] = field(default_factory=dict)
+    _consumed_replies: set[tuple[str, str, str]] = field(default_factory=set)
 
     def dispatch_offline(self, incident_id: str) -> bool:
         """Retry only failed contact/channel pairs, up to max_contact_attempts each."""
@@ -248,16 +265,45 @@ class GSMFailoverService:
         self._place_voice_calls()
         return True
 
-    def handle_inbound_sms(self, sender: str, text: str, incident_id: str) -> bool:
-        if sender in self.authorized_responders and text.strip() == "1":
-            self._acked.add(incident_id)
-            return True
-        return False
+    def handle_inbound_sms(
+        self,
+        sender: str,
+        text: str,
+        incident_id: str,
+        *,
+        received_at: str = "",
+        incident_created_at: str = "",
+    ) -> bool:
+        """ACK only from a fresh, single-use reply: newer than the incident."""
+        if sender not in self.authorized_responders or text.strip() != "1":
+            return False
+        received = parse_sms_timestamp(received_at)
+        created = parse_sms_timestamp(incident_created_at)
+        if received is None or created is None or received <= created:
+            return False
+        reply_key = (sender, received_at.strip(), text.strip())
+        if reply_key in self._consumed_replies:
+            return False
+        self._consumed_replies.add(reply_key)
+        self._acked.add(incident_id)
+        return True
 
-    def poll_inbound_once_for(self, incident_ids: list[str]) -> bool:
+    def poll_inbound_once_for(
+        self,
+        incident_ids: list[str],
+        *,
+        incident_created_at: dict[str, str] | None = None,
+    ) -> bool:
+        created_map = incident_created_at or {}
         for message in self.driver.poll_inbound_sms():
             for incident_id in incident_ids:
-                if self.handle_inbound_sms(message.sender, message.text, incident_id):
+                if self.handle_inbound_sms(
+                    message.sender,
+                    message.text,
+                    incident_id,
+                    received_at=message.timestamp,
+                    incident_created_at=created_map.get(incident_id, ""),
+                ):
                     return True
         return False
 

@@ -14,19 +14,31 @@ services:
       - redis
       - mosquitto
   postgres:
-    image: postgres:16-alpine
+    image: timescale/timescaledb-ha:pg16.4-ts2.16.1
     environment:
       POSTGRES_USER: arbor
       POSTGRES_PASSWORD: arbor
       POSTGRES_DB: arbor
+      PATRONI_SUPERUSER_USERNAME: arbor
+      PATRONI_SUPERUSER_PASSWORD: arbor
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: arbor
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/home/postgres/pgdata/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arbor -d arbor"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
   redis:
     image: redis:7-alpine
   mosquitto:
     image: eclipse-mosquitto:2
     ports:
       - "1883:1883"
+    volumes:
+      - ./config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
   ingestion:
     build:
       context: .
@@ -36,14 +48,19 @@ services:
     environment:
       INGEST_MODE: PROD_MTLS_MQTT
       DEVICE_REGISTRY_PATH: /srv/device_registry.json
+      DATABASE_URL: postgresql://arbor:arbor@postgres:5432/arbor
       REDIS_URL: redis://redis:6379/0
       MQTT_HOST: mosquitto
       MQTT_PORT: "1883"
     volumes:
       - ./device_registry.json:/srv/device_registry.json:ro
     depends_on:
-      - redis
-      - mosquitto
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      mosquitto:
+        condition: service_started
     restart: unless-stopped
 
   gateway_stage1:
@@ -92,6 +109,7 @@ services:
       MQTT_PORT: "1883"
       SAFETY_POLICY_HASH: ${SAFETY_POLICY_HASH:-sha256:dev}
       CLOUD_GATE_KEY_PEM: ${CLOUD_GATE_KEY_PEM:-}
+      EVENT_EXPLANATION_URL: http://event-explanation:8002
       TELECOM_MODE: ${TELECOM_MODE:-MOCK}
       ESCALATION_TIMEOUT_SECONDS: ${ESCALATION_TIMEOUT_SECONDS:-90}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
@@ -198,7 +216,49 @@ services:
       - mosquitto
     restart: unless-stopped
 
+  event-explanation:
+    build:
+      context: .
+      dockerfile: services/event_explanation/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://arbor:arbor@postgres:5432/arbor
+      REDIS_URL: redis://redis:6379/0
+      MEDGEMMA_BASE_URL: ""
+      AUDIT_LOG_PATH: /srv/data/event_explanation_audit.jsonl
+      PORT: "8002"
+    ports:
+      - "8002:8002"
+    volumes:
+      - event_explanation_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  incident-evidence-mcp:
+    build:
+      context: .
+      dockerfile: services/event_explanation/Dockerfile
+    command: ["python", "-m", "incident_evidence_mcp"]
+    environment:
+      DATABASE_URL: postgresql://arbor:arbor@postgres:5432/arbor
+      PERSON_ID: p1
+      EMBEDDER_MODE: fake
+      MCP_HOST: "0.0.0.0"
+      MCP_PORT: "8003"
+      AUDIT_LOG_PATH: /srv/data/incident_evidence_audit.jsonl
+    ports:
+      - "8003:8003"
+    volumes:
+      - incident_evidence_data:/srv/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata: {}
   stage1_data: {}
   neo4jdata: {}
+  event_explanation_data: {}
+  incident_evidence_data: {}

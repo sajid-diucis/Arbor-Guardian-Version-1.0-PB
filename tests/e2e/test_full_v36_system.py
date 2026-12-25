@@ -265,8 +265,12 @@ async def test_scenario_4_wan_partition_gsm_failover_and_recovery_no_duplicate(t
     row = outbox.get(result.incident_id)
     assert row["offline_dispatched"] == 1
 
-    driver.inbound.append(InboundSMS("+88017", "1", "sms-ts"))
-    assert gsm.poll_inbound_once_for([result.incident_id])
+    reply_ts = datetime.now(UTC).isoformat()
+    driver.inbound.append(InboundSMS("+88017", "1", reply_ts))
+    assert gsm.poll_inbound_once_for(
+        [result.incident_id],
+        incident_created_at={result.incident_id: str(row["created_at"])},
+    )
     outbox.mark_ack_status(result.incident_id, "ACK_SMS_1")
 
     captured: list[dict[str, Any]] = []
