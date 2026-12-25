@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -16,6 +17,76 @@ class InboundSMS:
     sender: str
     text: str
     timestamp: str
+
+
+def _unquote(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        value = value[1:-1]
+    return value
+
+
+def _flush_sms_parsed(current: dict[str, str], messages: list[InboundSMS]) -> None:
+    sender = current.get("sender", "").strip()
+    text = current.get("text", "")
+    if sender and text:
+        messages.append(
+            InboundSMS(sender=sender, text=text, timestamp=current.get("timestamp", ""))
+        )
+
+
+def parse_gammu_getallsms(stdout: str) -> list[InboundSMS]:
+    """Parse `gammu getallsms` output into sender, text and timestamp.
+
+    Handles the one-message-per-line summary format and the key/value block
+    format without needing a modem.
+    """
+    messages: list[InboundSMS] = []
+    current: dict[str, str] = {}
+    for raw_line in stdout.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        low = line.lower()
+        if low.startswith("location ") or low == "sms message":
+            _flush_sms_parsed(current, messages)
+            current = {}
+            continue
+
+        sender_match = re.search(
+            "\\bfrom\\s+[\"']?(?P<sender>\\+?[0-9]+)[\"']?",
+            line,
+            flags=re.IGNORECASE,
+        )
+        text_match = re.search(
+            r"\btext\s*:\s*(?P<text>.*)$", line, flags=re.IGNORECASE
+        )
+        if sender_match and text_match:
+            timestamp_match = re.search(
+                r"\bat\s+(?P<ts>.*?)\s+from\b", line, flags=re.IGNORECASE
+            )
+            messages.append(
+                InboundSMS(
+                    sender=sender_match.group("sender"),
+                    text=_unquote(text_match.group("text")),
+                    timestamp=timestamp_match.group("ts") if timestamp_match else "",
+                )
+            )
+            continue
+
+        if ":" not in line:
+            continue
+        key, _, value = line.partition(":")
+        key = key.strip().lower()
+        value = _unquote(value)
+        if key in {"number", "from", "sender"}:
+            current["sender"] = value
+        elif key in {"sent", "received", "date/time", "date"}:
+            current["timestamp"] = value
+        elif key in {"text", "message"}:
+            current["text"] = value
+    _flush_sms_parsed(current, messages)
+    return messages
 
 
 class GSMModemDriver(Protocol):
@@ -84,13 +155,7 @@ class GammuSIM7600Driver:
             text=True,
             check=False,
         )
-        messages: list[InboundSMS] = []
-        for line in proc.stdout.splitlines():
-            if "SMS" in line and "from" in line.lower():
-                messages.append(
-                    InboundSMS(sender="unknown", text="", timestamp="")
-                )
-        return messages
+        return parse_gammu_getallsms(proc.stdout)
 
 
 @dataclass
