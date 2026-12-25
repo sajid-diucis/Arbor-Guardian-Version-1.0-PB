@@ -30,6 +30,7 @@ class FakeStore:
         self.consent = "ACTIVE"
         self.follow_ups: list[dict[str, Any]] = []
         self.pool = None
+        self.explanation: dict[str, Any] | None = None
 
     async def ensure_schema(self) -> None:
         return None
@@ -112,6 +113,11 @@ class FakeStore:
     async def consent_status(self, patient_id: str) -> str:
         return self.consent
 
+    async def latest_explanation(
+        self, patient_id: str, incident_id: str | None
+    ) -> dict[str, Any] | None:
+        return self.explanation
+
     async def create_outcome(self, **kwargs: Any) -> dict[str, Any]:
         record = {"outcome_id": "outcome-1", **kwargs}
         self.follow_ups.append(record)
@@ -148,6 +154,42 @@ def test_danger_signs_yes_no_not_sure() -> None:
         assert result == danger.CALL_999
     result, _ = danger.evaluate_danger_signs({})
     assert result == danger.CALL_999
+
+
+async def test_referral_note_includes_event_account(
+    client: httpx.AsyncClient, fake_store: FakeStore
+) -> None:
+    fake_store.explanation = {
+        "explanation_id": "expl-1",
+        "incident_id": "inc-1",
+        "patient_id": "p1",
+        "writer": "fixed_template",
+        "narrative_en": "Event account from the records.",
+        "narrative_bn": "রেকর্ড থেকে ঘটনার বিবরণ।",
+        "lines": [
+            {
+                "time": "2026-01-01T03:00:00+00:00",
+                "text_en": "Emergency alert sent to the family",
+                "text_bn": "পরিবারকে জরুরি সতর্কবার্তা পাঠানো হয়েছে",
+                "evidence": "Observed",
+                "source": "timer",
+                "record_id": "103",
+            }
+        ],
+    }
+    response = await client.post(
+        "/api/v1/referral-notes",
+        json={"patient_id": "p1", "incident_id": "inc-1", "writer": "fixed_template"},
+    )
+    assert response.status_code == 200
+    lines = response.json()["lines"]
+    account = [item for item in lines if "Event account" in str(item.get("text_en", ""))]
+    assert account and account[0]["record_id"] == "expl-1"
+    assert any("ঘটনার বিবরণ" in str(item.get("text_bn", "")) for item in lines)
+    assert any(
+        item.get("fact_type") == "OBSERVED" and item.get("record_id") == "103"
+        for item in lines
+    )
 
 
 async def test_danger_report_disclaimer(client: httpx.AsyncClient, fake_store: FakeStore) -> None:

@@ -401,3 +401,32 @@ class CarePathwayStore:
                 )
                 or "UNKNOWN"
             )
+
+    async def latest_explanation(
+        self, patient_id: str, incident_id: str | None
+    ) -> dict[str, Any] | None:
+        try:
+            async with self.pool.acquire() as conn:
+                if incident_id:
+                    row = await conn.fetchrow(
+                        "SELECT * FROM event_explanations "
+                        "WHERE patient_id = $1 AND incident_id = $2 "
+                        "ORDER BY created_at DESC LIMIT 1",
+                        patient_id,
+                        incident_id,
+                    )
+                else:
+                    row = await conn.fetchrow(
+                        "SELECT * FROM event_explanations WHERE patient_id = $1 "
+                        "ORDER BY created_at DESC LIMIT 1",
+                        patient_id,
+                    )
+        except asyncpg.UndefinedTableError:
+            return None
+        if row is None:
+            return None
+        item = _row(row) or {}
+        for key in ("lines", "dropped_lines"):
+            if isinstance(item.get(key), str):
+                item[key] = json.loads(str(item[key]))
+        return item
