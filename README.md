@@ -2,6 +2,8 @@
 
 Arbor Guardian is a home safety system that watches over a person at home and calls for help in an emergency. It uses a bed sensor, a wristband, and sound to notice falls, long absences from bed, and calls for help, then tells family or caregivers. Emergency alerts run on local rules only and never wait for the cloud or AI.
 
+**Evidence:** [docs/EVIDENCE.md](docs/EVIDENCE.md) lists each requirement, what was built, its file, test, result file, CI link, and limit — and marks what is not done.
+
 **Who it is for:** families and caregivers in Bangladesh who look after an older adult or someone who needs help at home.
 
 **Works today in simulation:**
