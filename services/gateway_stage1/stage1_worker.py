@@ -17,7 +17,8 @@ _SERVICES_ROOT = Path(__file__).resolve().parents[1]
 if str(_SERVICES_ROOT) not in sys.path:
     sys.path.insert(0, str(_SERVICES_ROOT))
 
-from common.bedside_voice import P2CheckVoiceDialog  # noqa: E402
+from bathroom_time import LearnedBathroomTime  # noqa: E402
+from common.bedside_voice import FINE_INTENT, P2CheckVoiceDialog  # noqa: E402
 from common.envelope import SafetyEnvelope  # noqa: E402
 from policy_engine import AlertDetail, GatewayState, PolicyEngine  # noqa: E402
 from sleep_session import SleepSessionTracker  # noqa: E402
@@ -43,6 +44,7 @@ class Stage1Worker:
         session_tracker: SleepSessionTracker | None = None,
         gateway_id: str | None = None,
         default_timezone: str = "Asia/Dhaka",
+        bathroom_db_path: str | None = None,
     ) -> None:
         self.policy_hash = policy_hash or os.getenv("SAFETY_POLICY_HASH") or "sha256:dev"
         self.gateway_id = gateway_id or os.getenv("GATEWAY_ID") or "gateway-main"
@@ -56,6 +58,11 @@ class Stage1Worker:
         self._acute_episodes: dict[str, tuple[str, float]] = {}
         self._acute_group_window_s = 30.0
         self.sessions: SleepSessionTracker = session_tracker or SleepSessionTracker()
+        self.bathroom_time = LearnedBathroomTime(
+            bathroom_db_path or os.getenv("STAGE1_BATHROOM_DB", ":memory:")
+        )
+        self._episode_p1: set[str] = set()
+        self._episode_fine: set[str] = set()
         self._last_sim_now: dict[str, datetime] = {}
         self._test_clock_from_payload = os.getenv("STAGE1_TEST_CLOCK_FROM_PAYLOAD", "") == "1"
         if self._test_clock_from_payload and os.getenv("SAFETY_ENV", "") == "production":
@@ -114,15 +121,24 @@ class Stage1Worker:
             bed_present = known if known is not None else False
         prior = self.sessions.current(key)
         if prior.state == "ABSENT" and bed_present:
+            episode_id = prior.event_id
+            morning_departure = prior.morning_departure
             minutes_absent = self.sessions.close_episode(key, now)
             if minutes_absent:
                 self.engine.update_t_i95(minutes_absent, key)
+                reached_p1 = episode_id in self._episode_p1
+                answered_fine = episode_id in self._episode_fine
+                if not morning_departure and (not reached_p1 or answered_fine):
+                    self.bathroom_time.record_trip(key, minutes_absent)
+            self._episode_p1.discard(episode_id)
+            self._episode_fine.discard(episode_id)
             self.engine.reset_episode(key)
 
         self.sessions.observe(key, bed_present, now)
         session = self.sessions.current(key)
         dt_min = self.sessions.dt_minutes(key, now) if session.state == "ABSENT" else 0.0
         device_id = str(data.get("device_id", "bedroom-node-001"))
+        learned_t = self.bathroom_time.learned_minutes(key)
         state = GatewayState(
             device_id=key,
             bed_present=bed_present,
@@ -135,7 +151,7 @@ class Stage1Worker:
             vocal_distress_s=float(data.get("vocal_distress_s", 0.0)),
             bangla_help_kws=bool(data.get("bangla_help_kws", False)),
             dt_min=dt_min,
-            t_i95_min=float(data.get("t_i95_min", 15.0)),
+            t_i95_min=float(data.get("t_i95_min", learned_t)),
             p2_check_answered=session.p2_check_answered,
             emg_contact_ok=bool(data.get("emg_contact_ok", False)),
             emg_distress_prob=float(data.get("emg_distress_prob", 0.0)),
@@ -183,6 +199,8 @@ class Stage1Worker:
         if decision.outcome == "P2_CHECK_RESOLVED":
             session = self.sessions.current(key)
             self.sessions.set_p2_check_answered(key)
+            if response_intent == FINE_INTENT and session.event_id:
+                self._episode_fine.add(session.event_id)
             if session.state == "ABSENT" and not session.morning_departure:
                 self.sessions.plan_p2_recheck(
                     key, self._now_local() + timedelta(minutes=P2_RECHECK_AFTER_MIN)
@@ -207,12 +225,21 @@ class Stage1Worker:
             voice=True,
             sms=True,
         )
+        self._note_p1_episode(key, alert)
         await self._publish_envelope(client, tenant, patient, device_id, alert, event_id=event_id)
+
+    def _note_p1_episode(self, key: str, alert: AlertDetail | None) -> None:
+        if alert is not None and alert.severity == "P1":
+            event_id = self.sessions.current(key).event_id
+            if event_id:
+                self._episode_p1.add(event_id)
 
     def _classify(
         self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
     ) -> AlertDetail | None:
-        return self._decide(tenant, patient, payload, now)[0]
+        alert = self._decide(tenant, patient, payload, now)[0]
+        self._note_p1_episode(self._hub_key(tenant, patient), alert)
+        return alert
 
     def _decide(
         self, tenant: str, patient: str, payload: dict[str, Any], now: datetime | None
@@ -410,6 +437,7 @@ class Stage1Worker:
         if sim_now is not None:
             self._last_sim_now[self._hub_key(tenant, patient)] = sim_now
         alert, device_id = self._decide(tenant, patient, payload, effective_now)
+        self._note_p1_episode(self._hub_key(tenant, patient), alert)
         if alert is not None:
             await self._publish_envelope(client, tenant, patient, device_id, alert)
 
@@ -425,6 +453,7 @@ class Stage1Worker:
                 alert, device_id = self._decide(
                     tenant, patient, payload, self._ticker_now(key)
                 )
+                self._note_p1_episode(key, alert)
                 if alert is not None:
                     await self._publish_envelope(
                         client, tenant, patient, device_id, alert, event_id=session.event_id
